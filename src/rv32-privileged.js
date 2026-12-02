@@ -179,10 +179,11 @@
             }
         };
 
+        var interruptCandidates = [11, 3, 7, 9, 1, 5];
         vm._checkInterrupt = function () {
             var pending = ((this.pendingInterrupts || 0) | this.csrs.mip) & 0x00000aaa;
             var enabled = pending & this.csrs.mie;
-            var candidates = [11, 3, 7, 9, 1, 5];
+            var candidates = interruptCandidates;
             var i, cause, delegated, globalEnabled;
             for (i = 0; i < candidates.length; i++) {
                 cause = candidates[i];
