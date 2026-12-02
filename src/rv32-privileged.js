@@ -1,0 +1,259 @@
+/*
+ * RV32 privileged and M-extension instruction layer.
+ *
+ * Load after rv32.js and before platform.js / sbi.js.
+ * Implements M-extension arithmetic, machine/supervisor CSR state, ECALL,
+ * MRET/SRET, WFI and SFENCE.VMA. This layer is deliberately ES5-only.
+ */
+(function (root) {
+    "use strict";
+
+    function mulHighUnsigned(a, b) {
+        var a0 = a & 65535, a1 = a >>> 16;
+        var b0 = b & 65535, b1 = b >>> 16;
+        var p0 = a0 * b0;
+        var p1 = a0 * b1;
+        var p2 = a1 * b0;
+        var p3 = a1 * b1;
+        var carry = Math.floor(p0 / 65536) + (p1 & 65535) + (p2 & 65535);
+        return (p3 + Math.floor(p1 / 65536) + Math.floor(p2 / 65536) +
+            Math.floor(carry / 65536)) >>> 0;
+    }
+    function mulHighSigned(a, b, unsignedA, unsignedB) {
+        var ua = a >>> 0, ub = b >>> 0;
+        var hi = mulHighUnsigned(ua, ub);
+        if (!unsignedA && a < 0) hi = (hi - ub) >>> 0;
+        if (!unsignedB && b < 0) hi = (hi - ua) >>> 0;
+        return hi | 0;
+    }
+    function sdiv(a, b) {
+        if (b === 0) return -1;
+        if (a === -2147483648 && b === -1) return -2147483648;
+        return (a / b) | 0;
+    }
+    function udiv(a, b) {
+        if ((b >>> 0) === 0) return -1;
+        return Math.floor((a >>> 0) / (b >>> 0)) | 0;
+    }
+    function srem(a, b) {
+        if (b === 0) return a | 0;
+        if (a === -2147483648 && b === -1) return 0;
+        return (a % b) | 0;
+    }
+    function urem(a, b) {
+        if ((b >>> 0) === 0) return a | 0;
+        return ((a >>> 0) % (b >>> 0)) | 0;
+    }
+
+    function install(vm) {
+        if (vm._privilegedLayerInstalled) return vm;
+        vm._privilegedLayerInstalled = true;
+        vm.privilege = 3; // M-mode
+        vm.csrs = {};
+        vm.csrs.mstatus = 0;
+        vm.csrs.misa = 0x40001105; // RV32, IMA
+        vm.csrs.medeleg = 0;
+        vm.csrs.mideleg = 0;
+        vm.csrs.mie = 0;
+        vm.csrs.mip = 0;
+        vm.csrs.mtvec = 0;
+        vm.csrs.stvec = 0;
+        vm.csrs.mscratch = 0;
+        vm.csrs.sscratch = 0;
+        vm.csrs.mepc = 0;
+        vm.csrs.sepc = 0;
+        vm.csrs.mcause = 0;
+        vm.csrs.scause = 0;
+        vm.csrs.mtval = 0;
+        vm.csrs.stval = 0;
+        vm.csrs.satp = 0;
+        vm.csrs.mcounteren = 0;
+        vm.csrs.scounteren = 0;
+        vm.csrs.mcountinhibit = 0;
+        vm.csrs.cycle = 0;
+        vm.csrs.time = 0;
+        vm.csrs.instret = 0;
+        vm.reservation = -1;
+
+        var oldStep = vm.step;
+        var oldRun = vm.run;
+
+        vm._readCSR = function (csr) {
+            var s = this.csrs;
+            if (csr === 0x100) return s.mstatus & 0x800de762; // sstatus view
+            if (csr === 0x104) return s.mie & s.mideleg;
+            if (csr === 0x144) return s.mip & s.mideleg;
+            if (csr === 0x180) return s.satp;
+            if (csr === 0xc00) return s.cycle | 0;
+            if (csr === 0xc01) return s.time | 0;
+            if (csr === 0xc02) return s.instret | 0;
+            if (s[csr] !== undefined) return s[csr] | 0;
+            return 0;
+        };
+        vm._writeCSR = function (csr, value) {
+            var s = this.csrs;
+            value |= 0;
+            if (csr === 0x100) {
+                s.mstatus = (s.mstatus & ~0x800de762) | (value & 0x800de762);
+                return;
+            }
+            if (csr === 0x104) { s.mie = (s.mie & ~s.mideleg) | (value & s.mideleg); return; }
+            if (csr === 0x144) { s.mip = (s.mip & ~s.mideleg) | (value & s.mideleg); return; }
+            if (csr === 0x180) {
+                s.satp = (value >>> 31) ? value : 0;
+                this.tlb = {};
+                return;
+            }
+            if (csr === 0x300) {
+                s.mstatus = value & 0x807ff9aa;
+                return;
+            }
+            if (csr === 0x301) return; // misa is read-only
+            if (csr === 0x344) {
+                s.mip = (s.mip & ~((1 << 3) | (1 << 7) | (1 << 11))) |
+                    (value & ((1 << 3) | (1 << 7) | (1 << 11)));
+                return;
+            }
+            if (csr === 0xb00 || csr === 0xc00 || csr === 0xc01 || csr === 0xc02) return;
+            if (csr === 0xb02) return;
+            s[csr] = value;
+        };
+        vm._takeTrap = function (cause, value, interrupt) {
+            var s = this.csrs;
+            var delegated = this.privilege <= 1 &&
+                (interrupt ? ((s.mideleg >>> cause) & 1) : ((s.medeleg >>> cause) & 1));
+            var status = s.mstatus;
+            if (delegated) {
+                s.sepc = this.pc >>> 0;
+                s.scause = ((interrupt ? 0x80000000 : 0) | cause) | 0;
+                s.stval = value | 0;
+                s.mstatus = (status & ~(1 << 8)) | ((this.privilege & 1) << 8);
+                s.mstatus = (s.mstatus & ~(1 << 5)) | (((status >>> 1) & 1) << 5);
+                s.mstatus &= ~(1 << 1);
+                this.privilege = 1;
+                this.pc = (s.stvec & ~3) >>> 0;
+            } else {
+                s.mepc = this.pc >>> 0;
+                s.mcause = ((interrupt ? 0x80000000 : 0) | cause) | 0;
+                s.mtval = value | 0;
+                s.mstatus = (status & ~(3 << 11)) | ((this.privilege & 3) << 11);
+                s.mstatus = (s.mstatus & ~(1 << 7)) | (((status >>> 3) & 1) << 7);
+                s.mstatus &= ~(1 << 3);
+                this.privilege = 3;
+                this.pc = (s.mtvec & ~3) >>> 0;
+            }
+        };
+
+        vm.step = function () {
+            if (this.halted) return false;
+            var pc = this.pc >>> 0;
+            var ins = this.load32(pc) >>> 0;
+            var opcode = ins & 127;
+            var rd = (ins >>> 7) & 31;
+            var f3 = (ins >>> 12) & 7;
+            var rs1 = (ins >>> 15) & 31;
+            var rs2 = (ins >>> 20) & 31;
+            var f7 = ins >>> 25;
+            var a = this.regs[rs1] | 0;
+            var b = this.regs[rs2] | 0;
+            var next = (pc + 4) >>> 0;
+            var value, csr, old, source, operation;
+
+            if (opcode === 0x33 && f7 === 1) {
+                if (f3 === 0) value = Math.imul ? Math.imul(a, b) : (a * b) | 0;
+                else if (f3 === 1) value = mulHighSigned(a, b, false, false);
+                else if (f3 === 2) value = mulHighSigned(a, b, false, true);
+                else if (f3 === 3) value = mulHighSigned(a, b, true, true);
+                else if (f3 === 4) value = sdiv(a, b);
+                else if (f3 === 5) value = udiv(a, b);
+                else if (f3 === 6) value = srem(a, b);
+                else if (f3 === 7) value = urem(a, b);
+                this._write(rd, value);
+                this.pc = next;
+                this.steps++;
+                this.csrs.instret++;
+                return true;
+            }
+
+            if (opcode === 0x73) {
+                if (ins === 0x30200073) { // MRET
+                    if (this.privilege !== 3) this._takeTrap(2, ins, false);
+                    else {
+                        var mp = (this.csrs.mstatus >>> 11) & 3;
+                        var ms = this.csrs.mstatus;
+                        this.csrs.mstatus = (ms & ~(3 << 11)) | (3 << 11);
+                        this.csrs.mstatus = (this.csrs.mstatus & ~(1 << 3)) | (((ms >>> 7) & 1) << 3);
+                        this.csrs.mstatus |= 1 << 7;
+                        this.privilege = mp;
+                        next = this.csrs.mepc >>> 0;
+                    }
+                } else if (ins === 0x10200073) { // SRET
+                    if (this.privilege < 1) this._takeTrap(2, ins, false);
+                    else {
+                        var ss = this.csrs.mstatus;
+                        var spp = (ss >>> 8) & 1;
+                        this.csrs.mstatus = (ss & ~(1 << 8)) | (1 << 8);
+                        this.csrs.mstatus = (this.csrs.mstatus & ~(1 << 1)) | (((ss >>> 5) & 1) << 1);
+                        this.csrs.mstatus |= 1 << 5;
+                        this.privilege = spp;
+                        next = this.csrs.sepc >>> 0;
+                    }
+                } else if (ins === 0x10500073 || ins === 0x100073) { // WFI / EBREAK
+                    if (ins === 0x100073) this.halted = true;
+                } else if ((ins & 0xfe007fff) === 0x12000073) { // SFENCE.VMA
+                    this.tlb = {};
+                } else if (f3 !== 0) { // CSR instructions
+                    csr = ins >>> 20;
+                    if (((csr >>> 8) & 3) > this.privilege) {
+                        this._takeTrap(2, ins, false);
+                    } else {
+                        old = this._readCSR(csr);
+                        source = (f3 & 4) ? rs1 : a;
+                        operation = f3 & 3;
+                        if (operation === 1) value = source;
+                        else if (operation === 2) value = old | source;
+                        else if (operation === 3) value = old & ~source;
+                        else { this._takeTrap(2, ins, false); value = old; }
+                        if (f3 === 1 || f3 === 5 || source !== 0) this._writeCSR(csr, value);
+                        this._write(rd, old);
+                    }
+                } else if (ins === 0x00000073) { // ECALL
+                    if (this.privilege === 1 && this.sbi) {
+                        this.csrs.mepc = next;
+                        this.sbi.handleEcall();
+                        next = this.csrs.mepc >>> 0;
+                    } else this._takeTrap(this.privilege === 0 ? 8 :
+                        (this.privilege === 1 ? 9 : 11), 0, false);
+                } else {
+                    this._takeTrap(2, ins, false);
+                }
+                this.pc = next;
+                this.steps++;
+                this.csrs.instret++;
+                return !this.halted;
+            }
+
+            var result = oldStep.call(this);
+            if (result) this.csrs.instret++;
+            this.csrs.cycle++;
+            this.csrs.time++;
+            if (this.platform) this.platform.tick(1);
+            return result;
+        };
+
+        vm.run = function (maxSteps) {
+            var limit = maxSteps || 100000;
+            var count = 0;
+            while (!this.halted && count < limit) {
+                this.step();
+                count++;
+            }
+            return { halted: this.halted, steps: count, pc: this.pc >>> 0,
+                output: this.output, privilege: this.privilege };
+        };
+        vm._baseRun = oldRun;
+        return vm;
+    }
+
+    root.RV32Privileged = { install: install };
+}(this));
