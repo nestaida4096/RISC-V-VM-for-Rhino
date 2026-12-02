@@ -20,6 +20,7 @@
         this.mtime = 0;
         this.mtimecmp = 0xffffffff;
         this.mtimecmpHi = 0xffffffff;
+        this.supervisorTimerPending = false;
         this.msip = 0;
         this.plicPriority = {};
         this.plicPending = 0;
@@ -215,12 +216,21 @@
         if (this._nextPlicInterrupt(1)) bits |= (1 << 9); else bits &= ~(1 << 9);
         this.vm.pendingInterrupts = bits;
         if (this.vm.csrs) {
-            if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) {
-                this.vm.csrs.mip |= (1 << 5);
-            } else {
-                this.vm.csrs.mip &= ~(1 << 5);
-            }
+            if (this.supervisorTimerPending) this.vm.csrs.mip |= (1 << 5);
+            else this.vm.csrs.mip &= ~(1 << 5);
         }
+    };
+    Platform.prototype.setSupervisorTimer = function (low, high) {
+        this.mtimecmp = u32(low);
+        this.mtimecmpHi = u32(high);
+        this.supervisorTimerPending = false;
+        this._refreshInterrupts();
+    };
+    Platform.prototype.handleMachineTimerInterrupt = function () {
+        this.mtimecmp = 0xffffffff;
+        this.mtimecmpHi = 0xffffffff;
+        this.supervisorTimerPending = true;
+        this._refreshInterrupts();
     };
     Platform.prototype.pushUartInput = function (text) {
         var i;
