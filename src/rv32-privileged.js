@@ -199,15 +199,23 @@
             if (opcode === 0x2f) { // A extension, single-hart atomic word operations
                 var amoFunct5 = (ins >>> 27) & 31;
                 var atomicAddress = a >>> 0;
+                var atomicPhysical = this.translateAddress ?
+                    this.translateAddress(atomicAddress, "load") : atomicAddress;
                 var prior, replacement;
                 if (f3 !== 2 || (atomicAddress & 3)) {
                     this._takeTrap(f3 !== 2 ? 2 : 6, atomicAddress, false);
+                    this.steps++;
+                    this.csrs.cycle++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
                 } else if (amoFunct5 === 2) { // LR.W
                     prior = this.load32(atomicAddress);
-                    this.reservation = atomicAddress;
+                    this.reservation = atomicPhysical;
                     this._write(rd, prior);
                 } else if (amoFunct5 === 3) { // SC.W
-                    if (this.reservation === atomicAddress) {
+                    atomicPhysical = this.translateAddress ?
+                        this.translateAddress(atomicAddress, "store") : atomicAddress;
+                    if (this.reservation === atomicPhysical) {
                         this.store32(atomicAddress, b);
                         this._write(rd, 0);
                     } else this._write(rd, 1);
@@ -223,7 +231,13 @@
                     else if (amoFunct5 === 20) replacement = prior > b ? prior : b;
                     else if (amoFunct5 === 24) replacement = (prior >>> 0) < (b >>> 0) ? prior : b;
                     else if (amoFunct5 === 28) replacement = (prior >>> 0) > (b >>> 0) ? prior : b;
-                    else { this._takeTrap(2, ins, false); replacement = prior; }
+                    else {
+                        this._takeTrap(2, ins, false);
+                        this.steps++;
+                        this.csrs.cycle++;
+                        if (this.platform) this.platform.tick(1);
+                        return true;
+                    }
                     if (amoFunct5 === 0 || amoFunct5 === 1 || amoFunct5 === 4 ||
                         amoFunct5 === 8 || amoFunct5 === 12 || amoFunct5 === 16 ||
                         amoFunct5 === 20 || amoFunct5 === 24 || amoFunct5 === 28) {
