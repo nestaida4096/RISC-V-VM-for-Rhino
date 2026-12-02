@@ -77,12 +77,19 @@
             vm.tlb[key] = physicalPage;
             return (physicalPage | (va & 4095)) >>> 0;
         }
+        function alignmentFault(cause, address) {
+            var error = new Error("Misaligned guest address 0x" + (address >>> 0).toString(16));
+            error.rv32MisalignedFault = cause;
+            error.rv32FaultAddress = address >>> 0;
+            throw error;
+        }
         function markAccessFault(error, cause, address) {
             error.rv32AccessFault = cause;
             error.rv32FaultAddress = address >>> 0;
             throw error;
         }
         vm.fetch32 = function (va) {
+            if (va & 3) return alignmentFault(0, va);
             var pa = translate(va, "fetch");
             try { return oldLoad32.call(vm, pa); }
             catch (error) { return markAccessFault(error, 1, va); }
@@ -93,11 +100,13 @@
             catch (error) { return markAccessFault(error, 5, a); }
         };
         vm.load16 = function (a) {
+            if (a & 1) return alignmentFault(4, a);
             var pa = translate(a, "load");
             try { return oldLoad16.call(vm, pa); }
             catch (error) { return markAccessFault(error, 5, a); }
         };
         vm.load32 = function (a) {
+            if (a & 3) return alignmentFault(4, a);
             var pa = translate(a, "load");
             try { return oldLoad32.call(vm, pa); }
             catch (error) { return markAccessFault(error, 5, a); }
@@ -109,12 +118,14 @@
             catch (error) { return markAccessFault(error, 7, a); }
         };
         vm.store16 = function (a, v) {
+            if (a & 1) return alignmentFault(6, a);
             var pa = translate(a, "store");
             if (vm.reservation !== undefined && vm.reservation >= pa && vm.reservation < pa + 2) vm.reservation = -1;
             try { return oldStore16.call(vm, pa, v); }
             catch (error) { return markAccessFault(error, 7, a); }
         };
         vm.store32 = function (a, v) {
+            if (a & 3) return alignmentFault(6, a);
             var pa = translate(a, "store");
             if (vm.reservation !== undefined && vm.reservation >= pa && vm.reservation < pa + 4) vm.reservation = -1;
             try { return oldStore32.call(vm, pa, v); }
