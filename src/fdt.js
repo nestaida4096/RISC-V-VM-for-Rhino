@@ -99,6 +99,15 @@
         this.property(name, cstring(value));
     };
 
+    FDTBuilder.prototype.stringList = function (name, values) {
+        var bytes = [], i, part;
+        for (i = 0; i < values.length; i++) {
+            part = cstring(values[i]);
+            bytes = bytes.concat(part);
+        }
+        this.property(name, bytes);
+    };
+
     FDTBuilder.prototype.u32 = function (name, value) {
         this.property(name, cells32([value]));
     };
@@ -201,7 +210,7 @@
         b.property("ranges", []);
 
         b.beginNode("clint@" + (clintBase >>> 0).toString(16));
-        b.string("compatible", "sifive,clint0");
+        b.stringList("compatible", ["sifive,clint0", "riscv,clint0"]);
         b.u32Array("reg", [clintBase, clintSize]);
         b.u32Array("interrupts-extended", [2, 3, 2, 7]);
         b.endNode();
@@ -210,7 +219,7 @@
         b.string("compatible", "sifive,plic-1.0.0");
         b.u32Array("reg", [plicBase, plicSize]);
         b.u32("#interrupt-cells", 1);
-        b.string("interrupt-controller", "");
+        b.property("interrupt-controller", []);
         b.u32("riscv,ndev", 31);
         b.u32("phandle", 3);
         b.u32Array("interrupts-extended", [2, 11, 2, 9]);
