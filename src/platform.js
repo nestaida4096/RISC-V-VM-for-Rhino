@@ -202,8 +202,8 @@
         if (this.msip) bits |= (1 << 3); else bits &= ~(1 << 3);
         if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) bits |= (1 << 7);
         else bits &= ~(1 << 7);
-        if (this._nextPlicInterrupt(0)) bits |= (1 << 11);
-        if (this._nextPlicInterrupt(1)) bits |= (1 << 9);
+        if (this._nextPlicInterrupt(0)) bits |= (1 << 11); else bits &= ~(1 << 11);
+        if (this._nextPlicInterrupt(1)) bits |= (1 << 9); else bits &= ~(1 << 9);
         this.vm.pendingInterrupts = bits;
         if (this.vm.csrs) {
             if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) {
