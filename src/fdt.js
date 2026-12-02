@@ -206,7 +206,7 @@
         b.endNode();
 
         b.beginNode("plic@" + (plicBase >>> 0).toString(16));
-        b.string("compatible", "sifive,plic-1.0.0", "riscv,plic0");
+        b.string("compatible", "sifive,plic-1.0.0");
         b.u32Array("reg", [plicBase, plicSize]);
         b.u32("#interrupt-cells", 1);
         b.string("interrupt-controller", "");
