@@ -129,6 +129,7 @@
         var funct7 = (ins >>> 25) & 127;
         var a = this.regs[rs1] | 0;
         var b = this.regs[rs2] | 0;
+        var oldRdValue = this.regs[rd] | 0;
         var immI = this._sign(ins >>> 20, 12);
         var immS = this._sign(((ins >>> 25) << 5) | ((ins >>> 7) & 31), 12);
         var immB = this._sign(((ins >>> 31) << 12) |
@@ -229,6 +230,14 @@
             throw new Error("Unsupported opcode 0x" + opcode.toString(16) + " at 0x" + pc.toString(16));
         }
 
+        if (next & 3) {
+            if (opcode === 0x6f || opcode === 0x67) this.regs[rd] = oldRdValue;
+            this.regs[0] = 0;
+            var misalignedTarget = new Error("Instruction address misaligned at 0x" + next.toString(16));
+            misalignedTarget.rv32MisalignedFault = 0;
+            misalignedTarget.rv32FaultAddress = next >>> 0;
+            throw misalignedTarget;
+        }
         this.pc = next;
         this.steps++;
         return !this.halted;
