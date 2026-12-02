@@ -168,6 +168,10 @@
         b.u32("#size-cells", 1);
         b.string("compatible", "riscv-virtio");
 
+        b.beginNode("aliases");
+        b.string("serial0", "/soc/serial@" + (uartBase >>> 0).toString(16));
+        b.endNode();
+
         b.beginNode("chosen");
         b.string("bootargs", options.bootargs || "console=ttyS0 earlycon=sbi");
         b.string("stdout-path", "/soc/serial@" + (uartBase >>> 0).toString(16) + ":115200n8");
