@@ -1,0 +1,206 @@
+/*
+ * Linux-oriented machine platform for RV32VM.
+ *
+ * Rhino ES5 only. Load after rv32.js.
+ * Provides CLINT, PLIC, 16550 UART, byte-image loading and boot handoff helpers.
+ * The CPU core must implement privilege/trap/CSR handling before Linux can boot.
+ */
+(function (root) {
+    "use strict";
+
+    function u32(v) { return v >>> 0; }
+    function Platform(vm, options) {
+        options = options || {};
+        this.vm = vm;
+        this.clintBase = u32(options.clintBase === undefined ? 0x02000000 : options.clintBase);
+        this.plicBase = u32(options.plicBase === undefined ? 0x0c000000 : options.plicBase);
+        this.uartBase = u32(options.uartBase === undefined ? 0x10000000 : options.uartBase);
+        this.clockHz = options.clockHz || 10000000;
+        this.instructionsPerTick = options.instructionsPerTick || 1;
+        this.mtime = 0;
+        this.mtimecmp = 0xffffffff;
+        this.mtimecmpHi = 0xffffffff;
+        this.msip = 0;
+        this.plicPriority = {};
+        this.plicPending = 0;
+        this.plicEnable = 0;
+        this.plicThreshold = 0;
+        this.plicClaimed = 0;
+        this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
+        this.uart[5] = 0x60;
+        this.uartOutput = "";
+        this._installBus();
+        vm.platform = this;
+        vm.pendingInterrupts = vm.pendingInterrupts || 0;
+    }
+
+    Platform.prototype._installBus = function () {
+        var vm = this.vm;
+        var oldLoad8 = vm.load8;
+        var oldLoad16 = vm.load16;
+        var oldLoad32 = vm.load32;
+        var oldStore8 = vm.store8;
+        var oldStore16 = vm.store16;
+        var oldStore32 = vm.store32;
+        var p = this;
+
+        function deviceRead(address) {
+            var a = u32(address);
+            if (a >= p.clintBase && a < p.clintBase + 0x10000) return p._clintRead(a - p.clintBase);
+            if (a >= p.plicBase && a < p.plicBase + 0x400000) return p._plicRead(a - p.plicBase);
+            if (a >= p.uartBase && a < p.uartBase + 8) return p._uartRead(a - p.uartBase);
+            return null;
+        }
+        function deviceWrite(address, value) {
+            var a = u32(address);
+            if (a >= p.clintBase && a < p.clintBase + 0x10000) { p._clintWrite(a - p.clintBase, value); return true; }
+            if (a >= p.plicBase && a < p.plicBase + 0x400000) { p._plicWrite(a - p.plicBase, value); return true; }
+            if (a >= p.uartBase && a < p.uartBase + 8) { p._uartWrite(a - p.uartBase, value); return true; }
+            return false;
+        }
+
+        vm.load8 = function (a) {
+            var d = deviceRead(a);
+            if (d !== null) return d & 255;
+            return oldLoad8.call(vm, a);
+        };
+        vm.load16 = function (a) {
+            var lo = deviceRead(a), hi = deviceRead(u32(a + 1));
+            if (lo !== null && hi !== null) return (lo | (hi << 8)) & 65535;
+            return oldLoad16.call(vm, a);
+        };
+        vm.load32 = function (a) {
+            var d = deviceRead(a);
+            if (d !== null) {
+                return (d | (deviceRead(u32(a + 1)) << 8) |
+                    (deviceRead(u32(a + 2)) << 16) | (deviceRead(u32(a + 3)) << 24)) | 0;
+            }
+            return oldLoad32.call(vm, a);
+        };
+        vm.store8 = function (a, v) {
+            if (deviceWrite(a, v & 255)) return;
+            oldStore8.call(vm, a, v);
+        };
+        vm.store16 = function (a, v) {
+            if (deviceWrite(a, v & 255) && deviceWrite(u32(a + 1), (v >>> 8) & 255)) return;
+            oldStore16.call(vm, a, v);
+        };
+        vm.store32 = function (a, v) {
+            if (deviceWrite(a, v) &&
+                deviceWrite(u32(a + 1), v >>> 8) &&
+                deviceWrite(u32(a + 2), v >>> 16) &&
+                deviceWrite(u32(a + 3), v >>> 24)) return;
+            oldStore32.call(vm, a, v);
+        };
+    };
+
+    Platform.prototype._clintRead = function (o) {
+        if (o === 0) return this.msip;
+        if (o === 0x4000) return this.mtimecmp >>> 0;
+        if (o === 0x4004) return this.mtimecmpHi >>> 0;
+        if (o === 0xbff8) return this.mtime >>> 0;
+        if (o === 0xbffc) return Math.floor(this.mtime / 4294967296) >>> 0;
+        return 0;
+    };
+    Platform.prototype._clintWrite = function (o, v) {
+        v = u32(v);
+        if (o === 0) this.msip = v & 1;
+        else if (o === 0x4000) this.mtimecmp = v;
+        else if (o === 0x4004) this.mtimecmpHi = v;
+        else if (o === 0xbff8) this.mtime = (this.mtime - (this.mtime >>> 0)) + v;
+        else if (o === 0xbffc) this.mtime = (v * 4294967296) + (this.mtime >>> 0);
+        this._refreshInterrupts();
+    };
+    Platform.prototype._plicRead = function (o) {
+        if (o === 4) return this.plicPending;
+        if (o === 0x2000) return this.plicEnable;
+        if (o === 0x200000) return this.plicThreshold;
+        if (o === 0x200004) {
+            var id = this._nextPlicInterrupt();
+            this.plicClaimed = id;
+            this.plicPending &= ~(1 << id);
+            return id;
+        }
+        if (o >= 4 && o < 0x1000 && (o & 3) === 0) return this.plicPriority[o >>> 2] || 0;
+        return 0;
+    };
+    Platform.prototype._plicWrite = function (o, v) {
+        v = u32(v);
+        if (o === 0x2000) this.plicEnable = v;
+        else if (o === 0x200000) this.plicThreshold = v;
+        else if (o === 0x200004) {
+            if (v === this.plicClaimed) this.plicClaimed = 0;
+        } else if (o >= 4 && o < 0x1000 && (o & 3) === 0) this.plicPriority[o >>> 2] = v & 7;
+        this._refreshInterrupts();
+    };
+    Platform.prototype._nextPlicInterrupt = function () {
+        var id, best = 0, priority = this.plicThreshold;
+        for (id = 1; id < 32; id++) {
+            if ((this.plicPending & this.plicEnable & (1 << id)) !== 0) {
+                var p = this.plicPriority[id] || 0;
+                if (p > priority) { best = id; priority = p; }
+            }
+        }
+        return best;
+    };
+    Platform.prototype.raisePlicInterrupt = function (id) {
+        if (id > 0 && id < 32) this.plicPending |= (1 << id);
+        this._refreshInterrupts();
+    };
+    Platform.prototype._uartRead = function (r) {
+        if (r === 5) return 0x60;
+        if (r === 0 && (this.uart[3] & 0x80)) return this.uart[0];
+        return this.uart[r] || 0;
+    };
+    Platform.prototype._uartWrite = function (r, v) {
+        v &= 255;
+        if (r === 0 && !(this.uart[3] & 0x80)) {
+            var ch = String.fromCharCode(v);
+            this.uartOutput += ch;
+            this.vm.output += ch;
+            if (this.vm.onOutput) this.vm.onOutput(ch);
+        } else if (r === 0 && (this.uart[3] & 0x80)) this.uart[0] = v;
+        else if (r < 8) this.uart[r] = v;
+    };
+    Platform.prototype._refreshInterrupts = function () {
+        var bits = this.vm.pendingInterrupts | 0;
+        if (this.msip) bits |= (1 << 3); else bits &= ~(1 << 3);
+        if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) bits |= (1 << 7);
+        else bits &= ~(1 << 7);
+        if (this._nextPlicInterrupt()) bits |= (1 << 11);
+        this.vm.pendingInterrupts = bits;
+    };
+    Platform.prototype.tick = function (instructions) {
+        this.mtime += (instructions === undefined ? this.instructionsPerTick : instructions);
+        this._refreshInterrupts();
+    };
+    Platform.prototype.loadBytes = function (address, bytes) {
+        var i;
+        for (i = 0; i < bytes.length; i++) this.vm.store8(u32(address + i), bytes[i]);
+        return u32(address + bytes.length);
+    };
+    Platform.prototype.loadWords = function (address, words) {
+        var i;
+        for (i = 0; i < words.length; i++) this.vm.store32(u32(address + i * 4), words[i]);
+        return u32(address + words.length * 4);
+    };
+    Platform.prototype.bootLinux = function (kernelAddress, dtbAddress, initrdStart, initrdEnd) {
+        var vm = this.vm;
+        vm.pc = u32(kernelAddress);
+        vm.regs[10] = 0;
+        vm.regs[11] = u32(dtbAddress);
+        vm.regs[0] = 0;
+        vm.halted = false;
+        vm.bootInfo = {
+            hartId: 0,
+            dtbAddress: u32(dtbAddress),
+            initrdStart: initrdStart === undefined ? 0 : u32(initrdStart),
+            initrdEnd: initrdEnd === undefined ? 0 : u32(initrdEnd),
+            entry: u32(kernelAddress),
+            requiredPrivilege: "S"
+        };
+        return vm.bootInfo;
+    };
+
+    root.RV32Platform = Platform;
+}(this));
