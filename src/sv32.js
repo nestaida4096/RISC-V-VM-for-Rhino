@@ -1,0 +1,80 @@
+/*
+ * Sv32 two-level page-table address translation.
+ *
+ * Load after rv32.js and rv32-privileged.js. The base core's instruction fetch
+ * must use fetch32(); data accesses are translated by the wrapped load/store
+ * methods. TLB entries are invalidated by SATP writes and SFENCE.VMA.
+ */
+(function (root) {
+    "use strict";
+
+    function install(vm) {
+        var oldLoad8 = vm.load8, oldLoad16 = vm.load16, oldLoad32 = vm.load32;
+        var oldStore8 = vm.store8, oldStore16 = vm.store16, oldStore32 = vm.store32;
+        var oldFetch = vm.fetch32;
+        vm.tlb = {};
+        function pageFault(access, va) {
+            if (vm._takeTrap) vm._takeTrap(access === "fetch" ? 12 :
+                (access === "load" ? 13 : 15), va, false);
+            throw new Error("Sv32 " + access + " page fault at 0x" + (va >>> 0).toString(16));
+        }
+        function translate(va, access) {
+            va >>>= 0;
+            if (vm.privilege === 3 || !vm.csrs || !(vm.csrs.satp & 0x80000000)) return va;
+            var vpn = va >>> 12;
+            var key = vpn + ":" + access + ":" + vm.privilege;
+            var cached = vm.tlb[key];
+            if (cached !== undefined) return (cached | (va & 4095)) >>> 0;
+            var satp = vm.csrs.satp >>> 0;
+            var rootPpn = satp & 0x003fffff;
+            var rootPteAddress = ((rootPpn << 12) + (((va >>> 22) & 1023) * 4)) >>> 0;
+            var pte = oldLoad32.call(vm, rootPteAddress) >>> 0;
+            if (!(pte & 1)) return pageFault(access, va);
+            var ppn = pte >>> 10;
+            var leaf = (pte & 0x0e) !== 0;
+            var level = 1;
+            if (!leaf) {
+                var nextPteAddress = (((ppn << 12) + (((va >>> 12) & 1023) * 4)) >>> 0);
+                pte = oldLoad32.call(vm, nextPteAddress) >>> 0;
+                if (!(pte & 1)) return pageFault(access, va);
+                ppn = pte >>> 10;
+                leaf = (pte & 0x0e) !== 0;
+                level = 0;
+            }
+            if (!leaf || (pte & 0x80) === 0) return pageFault(access, va);
+            var user = (pte & 0x10) !== 0;
+            var readable = (pte & 2) !== 0;
+            var writable = (pte & 4) !== 0;
+            var executable = (pte & 8) !== 0;
+            var validAccess = access === "fetch" ? executable :
+                (access === "load" ? (readable || ((vm.csrs.mstatus & (1 << 19)) && executable)) :
+                    (writable && readable));
+            if (!validAccess) return pageFault(access, va);
+            if (vm.privilege === 0 && !user) return pageFault(access, va);
+            if (vm.privilege === 1 && user &&
+                (access === "fetch" || !(vm.csrs.mstatus & (1 << 18)))) return pageFault(access, va);
+            if (level === 1) {
+                if (ppn & 1023) return pageFault(access, va);
+                ppn = (ppn & ~1023) | ((va >>> 12) & 1023);
+            }
+            if (access === "store" && !(pte & 0x40)) return pageFault(access, va);
+            var physicalPage = ((ppn << 12) >>> 0);
+            vm.tlb[key] = physicalPage;
+            return (physicalPage | (va & 4095)) >>> 0;
+        }
+        vm.fetch32 = function (va) {
+            var pa = translate(va, "fetch");
+            return oldLoad32.call(vm, pa);
+        };
+        vm.load8 = function (a) { return oldLoad8.call(vm, translate(a, "load")); };
+        vm.load16 = function (a) { return oldLoad16.call(vm, translate(a, "load")); };
+        vm.load32 = function (a) { return oldLoad32.call(vm, translate(a, "load")); };
+        vm.store8 = function (a, v) { return oldStore8.call(vm, translate(a, "store"), v); };
+        vm.store16 = function (a, v) { return oldStore16.call(vm, translate(a, "store"), v); };
+        vm.store32 = function (a, v) { return oldStore32.call(vm, translate(a, "store"), v); };
+        vm.translateAddress = translate;
+        vm.flushTLB = function () { vm.tlb = {}; };
+        return vm;
+    }
+    root.RV32Sv32 = { install: install };
+}(this));
