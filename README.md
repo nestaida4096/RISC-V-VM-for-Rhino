@@ -74,7 +74,7 @@ space does not eagerly allocate 128 MiB of JavaScript array entries.
 
 ## Important limitations
 
-This is an implementation target, not a claim of verified Linux compatibility. The boot path expects a little-endian, uncompressed RV32 Linux `Image` built for RV32IMA + Zicsr + Zifencei (without compressed instructions or floating point), plus an initramfs containing `/init`.
+This is an implementation target, not a claim of verified Linux compatibility. The boot path expects a little-endian, uncompressed RV32 Linux `Image` built for RV32IMA + Zicntr + Zicsr + Zifencei (without compressed instructions or floating point), plus an initramfs containing `/init`.
 The interpreter still needs end-to-end validation against a matching RV32 Linux
 kernel and initramfs. In particular, instruction/CSR corner cases, interrupt timing, UART receive
 behavior, PLIC source behavior, SBI conformance, and platform-specific Linux
