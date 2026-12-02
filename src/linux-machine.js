@@ -125,8 +125,28 @@
                 privilege: vm.privilege
             };
         };
+        machine.step = function () {
+            return vm.step();
+        };
         machine.run = function (maxSteps) {
-            return vm.run(maxSteps);
+            var result = vm.run(maxSteps);
+            result.privilege = vm.privilege;
+            result.mtime = platform.mtime;
+            result.shutdown = sbi.shutdown;
+            result.shutdownReason = sbi.shutdownReason;
+            return result;
+        };
+        machine.getStatus = function () {
+            return {
+                pc: vm.pc >>> 0,
+                privilege: vm.privilege,
+                halted: vm.halted,
+                steps: vm.steps,
+                mtime: platform.mtime,
+                output: vm.output,
+                shutdown: sbi.shutdown,
+                shutdownReason: sbi.shutdownReason
+            };
         };
         machine.pushConsoleInput = function (text) {
             platform.pushUartInput(text);
