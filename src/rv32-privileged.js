@@ -387,6 +387,7 @@
                 if (executionError && executionError.rv32PageFault) {
                     this.steps++;
                     this.csrs.cycle++;
+                    this.csrs.time++;
                     if (this.platform) this.platform.tick(1);
                     return true;
                 }
