@@ -143,7 +143,7 @@
                 (interrupt ? ((s.mideleg >>> cause) & 1) : ((s.medeleg >>> cause) & 1));
             var status = s.mstatus;
             if (delegated) {
-                s.sepc = this.pc >>> 0;
+                s.sepc = this.pc & 0xfffffffc;
                 s.scause = ((interrupt ? 0x80000000 : 0) | cause) | 0;
                 s.stval = value | 0;
                 s.mstatus = (status & ~(1 << 8)) | ((this.privilege & 1) << 8);
@@ -152,7 +152,7 @@
                 this.privilege = 1;
                 this.pc = ((s.stvec & ~3) + (interrupt && (s.stvec & 3) === 1 ? cause * 4 : 0)) >>> 0;
             } else {
-                s.mepc = this.pc >>> 0;
+                s.mepc = this.pc & 0xfffffffc;
                 s.mcause = ((interrupt ? 0x80000000 : 0) | cause) | 0;
                 s.mtval = value | 0;
                 s.mstatus = (status & ~(3 << 11)) | ((this.privilege & 3) << 11);
@@ -386,7 +386,9 @@
                         systemTrap = true;
                     }
                 } else if (ins === 0x00100073) { // EBREAK
-                    this.halted = true;
+                    this._takeTrap(3, this.pc, false);
+                    next = this.pc;
+                    systemTrap = true;
                 } else if ((ins & 0xfe007fff) === 0x12000073) { // SFENCE.VMA
                     if (this.privilege < 1 ||
                         (this.privilege === 1 && (this.csrs.mstatus & (1 << 20)))) {
