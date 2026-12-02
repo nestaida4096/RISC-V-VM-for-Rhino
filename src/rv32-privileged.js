@@ -328,7 +328,8 @@
                         next = this.csrs.mepc >>> 0;
                     }
                 } else if (ins === 0x10200073) { // SRET
-                    if (this.privilege < 1) {
+                    if (this.privilege < 1 ||
+                        (this.privilege === 1 && (this.csrs.mstatus & (1 << 22)))) {
                         this._takeTrap(2, ins, false);
                         next = this.pc;
                         systemTrap = true;
@@ -342,11 +343,16 @@
                         next = this.csrs.sepc >>> 0;
                     }
                 } else if (ins === 0x10500073) { // WFI
-                    /* The interpreter advances virtual time while waiting. */
+                    if (this.privilege < 3 && (this.csrs.mstatus & (1 << 21))) {
+                        this._takeTrap(2, ins, false);
+                        next = this.pc;
+                        systemTrap = true;
+                    }
                 } else if (ins === 0x00100073) { // EBREAK
                     this.halted = true;
                 } else if ((ins & 0xfe007fff) === 0x12000073) { // SFENCE.VMA
-                    if (this.privilege < 1) {
+                    if (this.privilege < 1 ||
+                        (this.privilege === 1 && (this.csrs.mstatus & (1 << 20)))) {
                         this._takeTrap(2, ins, false);
                         next = this.pc;
                         systemTrap = true;
@@ -360,6 +366,8 @@
                          f3 === 5 || f3 === 6 || f3 === 7);
                     var writeRequested = f3 === 1 || f3 === 5 || source !== 0;
                     if (!validCsrOp || ((csr >>> 8) & 3) > this.privilege ||
+                        (this.privilege === 1 && csr === 0x180 &&
+                            (this.csrs.mstatus & (1 << 20))) ||
                         (writeRequested && ((csr >>> 10) & 3) === 3)) {
                         this._takeTrap(2, ins, false);
                         next = this.pc;
