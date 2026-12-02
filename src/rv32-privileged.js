@@ -485,9 +485,11 @@
             }
 
             var result;
+            this._prefetchedInstruction = ins;
             try {
                 result = oldStep.call(this);
             } catch (executionError) {
+                this._prefetchedInstruction = undefined;
                 if (executionError && executionError.rv32PageFault) {
                     this.steps++;
                     this.csrs.cycle++;
