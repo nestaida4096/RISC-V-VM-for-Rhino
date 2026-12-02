@@ -93,10 +93,10 @@
             if (csr === 0x344) return s.mip | (this.pendingInterrupts || 0);
             if (csr === 0x180) return s.satp;
             if (csr === 0xc00 || csr === 0xb00) return s.cycle | 0;
-            if (csr === 0xc01) return s.time | 0;
+            if (csr === 0xc01) return (this.platform ? this.platform.mtime : s.time) | 0;
             if (csr === 0xc02 || csr === 0xb02) return s.instret | 0;
             if (csr === 0xc80 || csr === 0xb80) return Math.floor(s.cycle / 4294967296) | 0;
-            if (csr === 0xc81) return Math.floor(s.time / 4294967296) | 0;
+            if (csr === 0xc81) return Math.floor((this.platform ? this.platform.mtime : s.time) / 4294967296) | 0;
             if (csr === 0xc82 || csr === 0xb82) return Math.floor(s.instret / 4294967296) | 0;
             if (s[csr] !== undefined) return s[csr] | 0;
             return 0;
@@ -403,7 +403,16 @@
                         (f3 === 1 || f3 === 2 || f3 === 3 ||
                          f3 === 5 || f3 === 6 || f3 === 7);
                     var writeRequested = f3 === 1 || f3 === 5 || source !== 0;
+                    var counterCsr = (csr >= 0xc00 && csr <= 0xc02) ||
+                        (csr >= 0xc80 && csr <= 0xc82);
+                    var counterBit = csr === 0xc00 || csr === 0xc80 ? 0 :
+                        (csr === 0xc01 || csr === 0xc81 ? 1 : 2);
+                    var counterDenied = counterCsr && this.privilege < 3 &&
+                        !(this.csrs.mcounteren & (1 << counterBit));
+                    if (this.privilege === 0 && counterCsr &&
+                        !(this.csrs.scounteren & (1 << counterBit))) counterDenied = true;
                     if (!validCsrOp || ((csr >>> 8) & 3) > this.privilege ||
+                        counterDenied ||
                         (this.privilege === 1 && csr === 0x180 &&
                             (this.csrs.mstatus & (1 << 20))) ||
                         (writeRequested && ((csr >>> 10) & 3) === 3)) {
