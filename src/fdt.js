@@ -192,7 +192,7 @@
         b.string("device_type", "cpu");
         b.string("compatible", "riscv");
         b.string("status", "okay");
-        b.string("riscv,isa", options.isa || "rv32ima_zicsr_zifencei");
+        b.string("riscv,isa", options.isa || "rv32ima_zicsr_zifencei_zicntr");
         b.string("mmu-type", "riscv,sv32");
         b.beginNode("interrupt-controller");
         b.u32("#interrupt-cells", 1);
