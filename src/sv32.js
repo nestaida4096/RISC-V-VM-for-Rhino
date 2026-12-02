@@ -38,7 +38,12 @@
             var rootPpn = satp & 0x003fffff;
             var rootPteAddress = ((rootPpn << 12) + (((va >>> 22) & 1023) * 4)) >>> 0;
             var pteAddress = rootPteAddress;
-            var pte = oldLoad32.call(vm, pteAddress) >>> 0;
+            var pte;
+            try { pte = oldLoad32.call(vm, pteAddress) >>> 0; }
+            catch (walkError) {
+                return markAccessFault(walkError, access === "fetch" ? 1 :
+                    (access === "load" ? 5 : 7), va);
+            }
             if (!(pte & 1)) return pageFault(access, va);
             var ppn = pte >>> 10;
             var leaf = (pte & 0x0e) !== 0;
@@ -46,7 +51,11 @@
             if (!leaf) {
                 var nextPteAddress = (((ppn << 12) + (((va >>> 12) & 1023) * 4)) >>> 0);
                 pteAddress = nextPteAddress;
-                pte = oldLoad32.call(vm, nextPteAddress) >>> 0;
+                try { pte = oldLoad32.call(vm, nextPteAddress) >>> 0; }
+                catch (walkError2) {
+                    return markAccessFault(walkError2, access === "fetch" ? 1 :
+                        (access === "load" ? 5 : 7), va);
+                }
                 if (!(pte & 1)) return pageFault(access, va);
                 ppn = pte >>> 10;
                 leaf = (pte & 0x0e) !== 0;
@@ -71,7 +80,11 @@
             if (!(pte & 0x40) || (access === "store" && !(pte & 0x80))) {
                 pte |= 0x40;
                 if (access === "store") pte |= 0x80;
-                oldStore32.call(vm, pteAddress, pte);
+                try { oldStore32.call(vm, pteAddress, pte); }
+                catch (updateError) {
+                    return markAccessFault(updateError, access === "fetch" ? 1 :
+                        (access === "load" ? 5 : 7), va);
+                }
             }
             var physicalPage = ((ppn << 12) >>> 0);
             vm.tlb[key] = physicalPage;
