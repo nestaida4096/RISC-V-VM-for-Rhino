@@ -27,6 +27,7 @@
         this.plicThreshold = [0, 0];
         this.plicClaimed = [0, 0];
         this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
+        this.uartInput = [];
         this.uart[5] = 0x60;
         this.uartOutput = "";
         this._installBus();
@@ -154,8 +155,14 @@
         this._refreshInterrupts();
     };
     Platform.prototype._uartRead = function (r) {
-        if (r === 5) return 0x60;
         if (r === 0 && (this.uart[3] & 0x80)) return this.uart[0];
+        if (r === 0) {
+            var received = this.uartInput.length ? this.uartInput.shift() : 0;
+            this._refreshInterrupts();
+            return received;
+        }
+        if (r === 2) return (this.uartInput.length && (this.uart[1] & 1)) ? 0x04 : 0x01;
+        if (r === 5) return 0x60 | (this.uartInput.length ? 1 : 0);
         return this.uart[r] || 0;
     };
     Platform.prototype._uartWrite = function (r, v) {
@@ -169,6 +176,8 @@
         else if (r < 8) this.uart[r] = v;
     };
     Platform.prototype._refreshInterrupts = function () {
+        if (this.uartInput.length && (this.uart[1] & 1)) this.plicPending |= (1 << 10);
+        else this.plicPending &= ~(1 << 10);
         var bits = this.vm.pendingInterrupts | 0;
         if (this.msip) bits |= (1 << 3); else bits &= ~(1 << 3);
         if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) bits |= (1 << 7);
@@ -183,6 +192,11 @@
                 this.vm.csrs.mip &= ~(1 << 5);
             }
         }
+    };
+    Platform.prototype.pushUartInput = function (text) {
+        var i;
+        for (i = 0; i < text.length; i++) this.uartInput.push(text.charCodeAt(i) & 255);
+        this._refreshInterrupts();
     };
     Platform.prototype.tick = function (instructions) {
         this.mtime += (instructions === undefined ? this.instructionsPerTick : instructions);
