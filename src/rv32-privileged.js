@@ -70,6 +70,13 @@
         vm.csrs.mcounteren = 0;
         vm.csrs.scounteren = 0;
         vm.csrs.mcountinhibit = 0;
+        vm.csrs.mvendorid = 0;
+        vm.csrs.marchid = 0;
+        vm.csrs.mimpid = 0;
+        vm.csrs.mhartid = 0;
+        vm.csrs.mconfigptr = 0;
+        vm.csrs.menvcfg = 0;
+        vm.csrs.senvcfg = 0;
         vm.csrs.cycle = 0;
         vm.csrs.time = 0;
         vm.csrs.instret = 0;
@@ -110,9 +117,17 @@
             }
             if (csr === 0x300) {
                 s.mstatus = value & 0x807ff9aa;
+                if (((s.mstatus >>> 11) & 3) === 2) s.mstatus &= ~(3 << 11);
                 return;
             }
             if (csr === 0x301) return; // misa is read-only
+            if (csr === 0x302) { s.medeleg = value & 0x0000b1ff; return; }
+            if (csr === 0x303) { s.mideleg = value & ((1 << 1) | (1 << 5) | (1 << 9)); return; }
+            if (csr === 0x305 || csr === 0x105) {
+                s[csr] = (value & ~3) | ((value & 3) === 1 ? 1 : 0);
+                return;
+            }
+            if (csr === 0x341 || csr === 0x141) { s[csr] = value & ~3; return; }
             if (csr === 0x344) {
                 s.mip = (s.mip & ~((1 << 3) | (1 << 7) | (1 << 11))) |
                     (value & ((1 << 3) | (1 << 7) | (1 << 11)));
