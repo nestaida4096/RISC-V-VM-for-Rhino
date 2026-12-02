@@ -189,6 +189,14 @@
                     if (this.platform) this.platform.tick(1);
                     return true;
                 }
+                if (fetchError && fetchError.rv32AccessFault) {
+                    this._takeTrap(fetchError.rv32AccessFault, fetchError.rv32FaultAddress, false);
+                    this.steps++;
+                    this.csrs.cycle++;
+                    this.csrs.time++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
+                }
                 throw fetchError;
             }
             var opcode = ins & 127;
@@ -257,6 +265,14 @@
                     }
                 } catch (atomicError) {
                     if (atomicError && atomicError.rv32PageFault) {
+                        this.steps++;
+                        this.csrs.cycle++;
+                        this.csrs.time++;
+                        if (this.platform) this.platform.tick(1);
+                        return true;
+                    }
+                    if (atomicError && atomicError.rv32AccessFault) {
+                        this._takeTrap(atomicError.rv32AccessFault, atomicError.rv32FaultAddress, false);
                         this.steps++;
                         this.csrs.cycle++;
                         this.csrs.time++;
@@ -385,6 +401,14 @@
                 result = oldStep.call(this);
             } catch (executionError) {
                 if (executionError && executionError.rv32PageFault) {
+                    this.steps++;
+                    this.csrs.cycle++;
+                    this.csrs.time++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
+                }
+                if (executionError && executionError.rv32AccessFault) {
+                    this._takeTrap(executionError.rv32AccessFault, executionError.rv32FaultAddress, false);
                     this.steps++;
                     this.csrs.cycle++;
                     this.csrs.time++;
