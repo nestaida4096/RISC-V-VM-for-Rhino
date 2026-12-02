@@ -37,6 +37,9 @@ var boot = machine.prepare(kernelBytes, initrdBytes, {
 });
 
 // Start the interpreter. Choose a sufficiently large instruction budget.
+// Optional: feed characters into the guest 16550 UART.
+machine.pushConsoleInput("help\\n");
+
 var result = machine.run(100000000);
 ```
 
@@ -64,7 +67,7 @@ space does not eagerly allocate 128 MiB of JavaScript array entries.
 - Sv32 two-level page tables, superpages, access permissions and A/D updates
 - CLINT timer/software interrupt registers
 - PLIC M-mode and S-mode contexts
-- 16550-compatible transmit path and SBI console output
+- 16550-compatible transmit/receive path, RX interrupt signaling and SBI console output
 - SBI BASE, TIME and SRST calls
 - FDT/DTB generation, kernel/initrd placement and S-mode entry setup
 
