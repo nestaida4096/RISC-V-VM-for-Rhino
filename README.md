@@ -26,8 +26,8 @@ downloads Linux 6.12.1 and BusyBox 1.36.1, builds an RV32 kernel and static
 BusyBox, and creates an initramfs with `/init`.
 
 The build host needs Bash, curl, tar, make, a C/C++ build environment, bc,
-bison, flex, openssl development headers, libelf development headers, cpio,
-gzip, xz-utils, and permission to create the `/dev/console` and `/dev/null`
+bison, flex, perl, Python 3, mknod, openssl development headers, libelf
+development headers, cpio, gzip, xz-utils, and permission to create the `/dev/console` and `/dev/null`
 device nodes inside the initramfs staging directory.
 
 A Linux-targeting RISC-V cross toolchain is required. It must support
