@@ -60,9 +60,7 @@
         if (ext === SBI_EXT_TIME && fid === 0) {
             if (!this.platform) this._ret(SBI_ERR_NOT_SUPPORTED, 0);
             else {
-                this.platform.mtimecmp = arg0;
-                this.platform.mtimecmpHi = arg1;
-                this.platform._refreshInterrupts();
+                this.platform.setSupervisorTimer(arg0, arg1);
                 this._ret(SBI_SUCCESS, 0);
             }
             return true;
