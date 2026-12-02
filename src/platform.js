@@ -312,6 +312,10 @@
             vm.privilege = 1;
             vm.csrs.satp = 0;
             vm.csrs.mstatus = (1 << 7);
+            vm.csrs.mie |= (1 << 7);
+            vm.csrs.mip &= ~(1 << 5);
+            this.supervisorTimerPending = false;
+            this._refreshInterrupts();
             vm.tlb = {};
         }
         vm.bootInfo = {
