@@ -11,8 +11,9 @@
     function RV32VM(options) {
         options = options || {};
         this.ramBase = (options.ramBase === undefined ? 0x80000000 : options.ramBase) >>> 0;
-        this.ramSize = options.ramSize || 65536;
-        this.ram = new Array(this.ramSize);
+        this.ramSize = options.ramSize || (128 * 1024 * 1024);
+        this.ramPageSize = 4096;
+        this.ramPages = {};
         this.regs = new Array(32);
         this.pc = this.ramBase;
         this.halted = false;
@@ -22,7 +23,6 @@
         this.uartBase = (options.uartBase === undefined ? 0x10000000 : options.uartBase) >>> 0;
         this.onOutput = options.onOutput || null;
         var i;
-        for (i = 0; i < this.ramSize; i++) this.ram[i] = 0;
         for (i = 0; i < 32; i++) this.regs[i] = 0;
     }
 
@@ -37,20 +37,39 @@
         return offset;
     };
 
+    RV32VM.prototype._readRamByte = function (offset) {
+        var pageNumber = Math.floor(offset / this.ramPageSize);
+        var page = this.ramPages[pageNumber];
+        return page ? page[offset & (this.ramPageSize - 1)] : 0;
+    };
+
+    RV32VM.prototype._writeRamByte = function (offset, value) {
+        var pageNumber = Math.floor(offset / this.ramPageSize);
+        var page = this.ramPages[pageNumber];
+        var i;
+        if (!page) {
+            page = new Array(this.ramPageSize);
+            for (i = 0; i < this.ramPageSize; i++) page[i] = 0;
+            this.ramPages[pageNumber] = page;
+        }
+        page[offset & (this.ramPageSize - 1)] = value & 255;
+    };
+
     RV32VM.prototype.load8 = function (address) {
-        if ((address >>> 0) >= this.uartBase && (address >>> 0) < this.uartBase + 8) return 0;
-        return this.ram[this._ramIndex(address, 1)] & 255;
+        var a = address >>> 0;
+        if (a >= this.uartBase && a < this.uartBase + 8) return 0;
+        return this._readRamByte(this._ramIndex(a, 1));
     };
 
     RV32VM.prototype.load16 = function (address) {
         var i = this._ramIndex(address, 2);
-        return (this.ram[i] | (this.ram[i + 1] << 8)) & 65535;
+        return (this._readRamByte(i) | (this._readRamByte(i + 1) << 8)) & 65535;
     };
 
     RV32VM.prototype.load32 = function (address) {
         var i = this._ramIndex(address, 4);
-        return (this.ram[i] | (this.ram[i + 1] << 8) |
-            (this.ram[i + 2] << 16) | (this.ram[i + 3] << 24)) | 0;
+        return (this._readRamByte(i) | (this._readRamByte(i + 1) << 8) |
+            (this._readRamByte(i + 2) << 16) | (this._readRamByte(i + 3) << 24)) | 0;
     };
 
     RV32VM.prototype.store8 = function (address, value) {
@@ -63,21 +82,21 @@
             }
             return;
         }
-        this.ram[this._ramIndex(a, 1)] = value & 255;
+        this._writeRamByte(this._ramIndex(a, 1), value);
     };
 
     RV32VM.prototype.store16 = function (address, value) {
         var i = this._ramIndex(address, 2);
-        this.ram[i] = value & 255;
-        this.ram[i + 1] = (value >>> 8) & 255;
+        this._writeRamByte(i, value);
+        this._writeRamByte(i + 1, value >>> 8);
     };
 
     RV32VM.prototype.store32 = function (address, value) {
         var i = this._ramIndex(address, 4);
-        this.ram[i] = value & 255;
-        this.ram[i + 1] = (value >>> 8) & 255;
-        this.ram[i + 2] = (value >>> 16) & 255;
-        this.ram[i + 3] = (value >>> 24) & 255;
+        this._writeRamByte(i, value);
+        this._writeRamByte(i + 1, value >>> 8);
+        this._writeRamByte(i + 2, value >>> 16);
+        this._writeRamByte(i + 3, value >>> 24);
     };
 
     RV32VM.prototype.loadProgram = function (words, address) {
