@@ -196,6 +196,14 @@
                     if (this.platform) this.platform.tick(1);
                     return true;
                 }
+                if (fetchError && fetchError.rv32MisalignedFault !== undefined) {
+                    this._takeTrap(fetchError.rv32MisalignedFault, fetchError.rv32FaultAddress, false);
+                    this.steps++;
+                    this.csrs.cycle++;
+                    this.csrs.time++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
+                }
                 if (fetchError && fetchError.rv32AccessFault) {
                     this._takeTrap(fetchError.rv32AccessFault, fetchError.rv32FaultAddress, false);
                     this.steps++;
@@ -278,6 +286,14 @@
                         if (this.platform) this.platform.tick(1);
                         return true;
                     }
+                    if (atomicError && atomicError.rv32MisalignedFault !== undefined) {
+                        this._takeTrap(atomicError.rv32MisalignedFault, atomicError.rv32FaultAddress, false);
+                        this.steps++;
+                        this.csrs.cycle++;
+                        this.csrs.time++;
+                        if (this.platform) this.platform.tick(1);
+                        return true;
+                    }
                     if (atomicError && atomicError.rv32AccessFault) {
                         this._takeTrap(atomicError.rv32AccessFault, atomicError.rv32FaultAddress, false);
                         this.steps++;
@@ -330,6 +346,7 @@
                         this.csrs.mstatus = ms & ~(3 << 11);
                         this.csrs.mstatus = (this.csrs.mstatus & ~(1 << 3)) | (((ms >>> 7) & 1) << 3);
                         this.csrs.mstatus |= 1 << 7;
+                        if (mp !== 3) this.csrs.mstatus &= ~(1 << 17);
                         this.privilege = mp;
                         next = this.csrs.mepc >>> 0;
                     }
@@ -427,6 +444,14 @@
                 result = oldStep.call(this);
             } catch (executionError) {
                 if (executionError && executionError.rv32PageFault) {
+                    this.steps++;
+                    this.csrs.cycle++;
+                    this.csrs.time++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
+                }
+                if (executionError && executionError.rv32MisalignedFault !== undefined) {
+                    this._takeTrap(executionError.rv32MisalignedFault, executionError.rv32FaultAddress, false);
                     this.steps++;
                     this.csrs.cycle++;
                     this.csrs.time++;
