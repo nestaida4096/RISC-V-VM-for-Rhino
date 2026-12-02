@@ -161,6 +161,7 @@
 
         b.beginNode("chosen");
         b.string("bootargs", options.bootargs || "console=ttyS0 earlycon=sbi");
+        b.string("stdout-path", "/soc/serial@" + (uartBase >>> 0).toString(16) + ":115200n8");
         if (options.initrdStart !== undefined && options.initrdEnd !== undefined) {
             b.u32("linux,initrd-start", options.initrdStart);
             b.u32("linux,initrd-end", options.initrdEnd);
