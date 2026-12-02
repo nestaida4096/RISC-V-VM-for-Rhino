@@ -53,17 +53,34 @@
                 machine.initrdAddress : bootOptions.initrdAddress >>> 0;
             var dtbAddress = bootOptions.dtbAddress === undefined ?
                 machine.dtbAddress : bootOptions.dtbAddress >>> 0;
-            var kernelEnd = platform.loadBytes(kernelAddress, kernelBytes);
-            var initrdEnd = 0;
-            var initrdStart = 0;
+            var kernelLength = kernelBytes ? kernelBytes.length : 0;
+            var initrdLength = initrdBytes ? initrdBytes.length : 0;
+            var ramStart = vm.ramBase;
+            var ramEnd = vm.ramBase + vm.ramSize;
+            var kernelEnd = kernelAddress + kernelLength;
+            var initrdEnd = initrdLength ? initrdAddress + initrdLength : 0;
+            var initrdStart = initrdLength ? initrdAddress : 0;
 
-            if (initrdBytes && initrdBytes.length) {
-                initrdStart = initrdAddress;
-                initrdEnd = platform.loadBytes(initrdAddress, initrdBytes);
-                if (kernelAddress < initrdEnd && initrdStart < kernelEnd) {
-                    throw new Error("Kernel and initrd memory ranges overlap");
-                }
+            if (!kernelLength) throw new Error("Linux kernel image is empty");
+            if (kernelAddress < ramStart || kernelEnd > ramEnd || kernelEnd < kernelAddress) {
+                throw new Error("Kernel image is outside guest RAM");
             }
+            if (initrdLength && (initrdAddress < ramStart || initrdEnd > ramEnd || initrdEnd < initrdAddress)) {
+                throw new Error("Initrd image is outside guest RAM");
+            }
+            if (initrdLength && kernelAddress < initrdEnd && initrdStart < kernelEnd) {
+                throw new Error("Kernel and initrd memory ranges overlap");
+            }
+            if (dtbAddress < ramStart || dtbAddress + 0x10000 > ramEnd ||
+                dtbAddress + 0x10000 < dtbAddress) {
+                throw new Error("DTB address does not leave a valid in-RAM area");
+            }
+            if ((initrdLength && initrdEnd > dtbAddress) || kernelEnd > dtbAddress) {
+                throw new Error("Kernel or initrd overlaps the DTB area");
+            }
+
+            kernelEnd = platform.loadBytes(kernelAddress, kernelBytes);
+            if (initrdLength) initrdEnd = platform.loadBytes(initrdAddress, initrdBytes);
 
             var dtbOptions = {
                 memoryBase: vm.ramBase,
