@@ -16,7 +16,9 @@
         function pageFault(access, va) {
             if (vm._takeTrap) vm._takeTrap(access === "fetch" ? 12 :
                 (access === "load" ? 13 : 15), va, false);
-            throw new Error("Sv32 " + access + " page fault at 0x" + (va >>> 0).toString(16));
+            var fault = new Error("Sv32 " + access + " page fault at 0x" + (va >>> 0).toString(16));
+            fault.rv32PageFault = true;
+            throw fault;
         }
         function translate(va, access) {
             va >>>= 0;
