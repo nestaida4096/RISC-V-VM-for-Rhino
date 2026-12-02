@@ -170,13 +170,18 @@
     };
     Platform.prototype._uartWrite = function (r, v) {
         v &= 255;
-        if (r === 0 && !(this.uart[3] & 0x80)) {
+        if (r === 0 && (this.uart[3] & 0x80)) this.uartDLL = v;
+        else if (r === 1 && (this.uart[3] & 0x80)) this.uartDLM = v;
+        else if (r === 0) {
             var ch = String.fromCharCode(v);
             this.uartOutput += ch;
             this.vm.output += ch;
             if (this.vm.onOutput) this.vm.onOutput(ch);
-        } else if (r === 0 && (this.uart[3] & 0x80)) this.uart[0] = v;
-        else if (r < 8) this.uart[r] = v;
+        } else if (r < 8) {
+            this.uart[r] = v;
+            if (r === 2 && (v & 2)) this.uartInput = [];
+            this._refreshInterrupts();
+        }
     };
     Platform.prototype._refreshInterrupts = function () {
         if (this.uartInput.length && (this.uart[1] & 1)) this.plicPending |= (1 << 10);
