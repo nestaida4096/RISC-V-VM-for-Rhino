@@ -63,22 +63,22 @@ space does not eagerly allocate 128 MiB of JavaScript array entries.
 - RV32I integer, branch, jump, load/store and fence instructions
 - RV32M multiply/divide/remainder instructions
 - RV32A LR/SC and AMO word operations for the single-hart machine
-- Machine and supervisor CSR state, ECALL, MRET, SRET, WFI and SFENCE.VMA
+- Machine and supervisor CSR state, counter access controls, ECALL, MRET, SRET, WFI and SFENCE.VMA
 - Sv32 two-level page tables, superpages, access permissions and A/D updates
 - CLINT timer/software interrupt registers
 - PLIC M-mode and S-mode contexts
-- 16550-compatible transmit/receive path, RX/TX interrupt signaling and SBI console output
+- 16550-compatible transmit/receive path, FIFO controls, line-status/RX/TX interrupt signaling and SBI console output
 - RISC-V ELF32 PT_LOAD loader for auxiliary bare-metal/firmware images
-- SBI BASE, TIME and SRST calls
+- SBI BASE, TIME, IPI, RFENCE and SRST calls, including supervisor timer delivery through the M-mode firmware shim
 - FDT/DTB generation, kernel/initrd placement and S-mode entry setup
 
 ## Important limitations
 
 This is an implementation target, not a claim of verified Linux compatibility.
 The interpreter still needs end-to-end validation against a matching RV32 Linux
-kernel and initramfs. In particular, instruction/CSR corner cases, interrupt
-timing, UART receive behavior, PLIC source behavior, SBI conformance, and
-platform-specific Linux driver expectations may need further work.
+kernel and initramfs. In particular, instruction/CSR corner cases, interrupt timing, UART receive
+behavior, PLIC source behavior, SBI conformance, and platform-specific Linux
+driver expectations still require end-to-end validation.
 
 The current target is single-hart RV32IMA and has no virtio block device, FPU,
 or PMP enforcement. Use an initramfs with an `/init` program for the initial
