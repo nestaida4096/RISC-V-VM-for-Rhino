@@ -295,9 +295,13 @@
             }
 
             if (opcode === 0x73) {
+                var systemTrap = false;
                 if (ins === 0x30200073) { // MRET
-                    if (this.privilege !== 3) this._takeTrap(2, ins, false);
-                    else {
+                    if (this.privilege !== 3) {
+                        this._takeTrap(2, ins, false);
+                        next = this.pc;
+                        systemTrap = true;
+                    } else {
                         var mp = (this.csrs.mstatus >>> 11) & 3;
                         var ms = this.csrs.mstatus;
                         this.csrs.mstatus = ms & ~(3 << 11);
@@ -307,8 +311,11 @@
                         next = this.csrs.mepc >>> 0;
                     }
                 } else if (ins === 0x10200073) { // SRET
-                    if (this.privilege < 1) this._takeTrap(2, ins, false);
-                    else {
+                    if (this.privilege < 1) {
+                        this._takeTrap(2, ins, false);
+                        next = this.pc;
+                        systemTrap = true;
+                    } else {
                         var ss = this.csrs.mstatus;
                         var spp = (ss >>> 8) & 1;
                         this.csrs.mstatus = ss & ~(1 << 8);
@@ -317,23 +324,35 @@
                         this.privilege = spp;
                         next = this.csrs.sepc >>> 0;
                     }
-                } else if (ins === 0x10500073 || ins === 0x100073) { // WFI / EBREAK
-                    if (ins === 0x100073) this.halted = true;
+                } else if (ins === 0x10500073) { // WFI
+                    /* The interpreter advances virtual time while waiting. */
+                } else if (ins === 0x00100073) { // EBREAK
+                    this.halted = true;
                 } else if ((ins & 0xfe007fff) === 0x12000073) { // SFENCE.VMA
-                    this.tlb = {};
-                } else if (f3 !== 0) { // CSR instructions
-                    csr = ins >>> 20;
-                    if (((csr >>> 8) & 3) > this.privilege) {
+                    if (this.privilege < 1) {
                         this._takeTrap(2, ins, false);
+                        next = this.pc;
+                        systemTrap = true;
+                    } else this.tlb = {};
+                } else if (f3 !== 0) { // Zicsr
+                    csr = ins >>> 20;
+                    source = (f3 & 4) ? rs1 : a;
+                    operation = f3 & 3;
+                    var validCsrOp = operation >= 1 && operation <= 3 &&
+                        (f3 === 1 || f3 === 2 || f3 === 3 ||
+                         f3 === 5 || f3 === 6 || f3 === 7);
+                    var writeRequested = f3 === 1 || f3 === 5 || source !== 0;
+                    if (!validCsrOp || ((csr >>> 8) & 3) > this.privilege ||
+                        (writeRequested && ((csr >>> 10) & 3) === 3)) {
+                        this._takeTrap(2, ins, false);
+                        next = this.pc;
+                        systemTrap = true;
                     } else {
                         old = this._readCSR(csr);
-                        source = (f3 & 4) ? rs1 : a;
-                        operation = f3 & 3;
                         if (operation === 1) value = source;
                         else if (operation === 2) value = old | source;
-                        else if (operation === 3) value = old & ~source;
-                        else { this._takeTrap(2, ins, false); value = old; }
-                        if (f3 === 1 || f3 === 5 || source !== 0) this._writeCSR(csr, value);
+                        else value = old & ~source;
+                        if (writeRequested) this._writeCSR(csr, value);
                         this._write(rd, old);
                     }
                 } else if (ins === 0x00000073) { // ECALL
@@ -341,14 +360,20 @@
                         this.csrs.mepc = next;
                         this.sbi.handleEcall();
                         next = this.csrs.mepc >>> 0;
-                    } else this._takeTrap(this.privilege === 0 ? 8 :
-                        (this.privilege === 1 ? 9 : 11), 0, false);
+                    } else {
+                        this._takeTrap(this.privilege === 0 ? 8 :
+                            (this.privilege === 1 ? 9 : 11), 0, false);
+                        next = this.pc;
+                        systemTrap = true;
+                    }
                 } else {
                     this._takeTrap(2, ins, false);
+                    next = this.pc;
+                    systemTrap = true;
                 }
                 this.pc = next;
                 this.steps++;
-                this.csrs.instret++;
+                if (!systemTrap) this.csrs.instret++;
                 this.csrs.cycle++;
                 this.csrs.time++;
                 if (this.platform) this.platform.tick(1);
