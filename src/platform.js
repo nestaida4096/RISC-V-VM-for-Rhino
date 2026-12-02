@@ -30,6 +30,7 @@
         this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
         this.uartInput = [];
         this.uartTxInterruptPending = false;
+        this.uartTxBusyTicks = 0;
         this.uartDLL = 1;
         this.uartDLM = 0;
         this.uart[5] = 0x60;
@@ -192,10 +193,11 @@
             this.uartOutput += ch;
             this.vm.output += ch;
             if (this.vm.onOutput) this.vm.onOutput(ch);
-            if (this.uart[1] & 2) this.uartTxInterruptPending = true;
+            this.uartTxBusyTicks = 1;
+            this.uartTxInterruptPending = false;
         } else if (r < 8) {
             this.uart[r] = v;
-            if (r === 1 && (v & 2)) this.uartTxInterruptPending = true;
+            if (r === 1) this.uartTxInterruptPending = !!((v & 2) && !this.uartTxBusyTicks);
             if (r === 2 && (v & 2)) this.uartInput = [];
             this._refreshInterrupts();
         }
@@ -227,6 +229,12 @@
     };
     Platform.prototype.tick = function (instructions) {
         this.mtime += (instructions === undefined ? this.instructionsPerTick : instructions);
+        if (this.uartTxBusyTicks > 0) {
+            this.uartTxBusyTicks--;
+            if (this.uartTxBusyTicks === 0 && (this.uart[1] & 2)) {
+                this.uartTxInterruptPending = true;
+            }
+        }
         this._refreshInterrupts();
     };
     Platform.prototype.loadBytes = function (address, bytes) {
