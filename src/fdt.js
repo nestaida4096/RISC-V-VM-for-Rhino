@@ -227,6 +227,7 @@
         b.beginNode("plic@" + (plicBase >>> 0).toString(16));
         b.string("compatible", "sifive,plic-1.0.0");
         b.u32Array("reg", [plicBase, plicSize]);
+        b.u32("#address-cells", 0);
         b.u32("#interrupt-cells", 1);
         b.property("interrupt-controller", []);
         b.u32("riscv,ndev", 31);
@@ -241,6 +242,7 @@
         b.u32("current-speed", 115200);
         b.u32("reg-shift", 0);
         b.u32("reg-io-width", 1);
+        b.string("status", "okay");
         b.u32("interrupt-parent", 3);
         b.u32("interrupts", 10);
         b.endNode();
