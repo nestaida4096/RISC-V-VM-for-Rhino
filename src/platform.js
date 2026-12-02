@@ -124,6 +124,7 @@
                 var id = this._nextPlicInterrupt(context);
                 this.plicClaimed[context] = id;
                 this.plicPending &= ~(1 << id);
+                this._refreshInterrupts();
                 return id;
             }
         }
