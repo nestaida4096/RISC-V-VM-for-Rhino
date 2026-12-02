@@ -129,8 +129,7 @@
             }
             if (csr === 0x341 || csr === 0x141) { s[csr] = value & ~3; return; }
             if (csr === 0x344) {
-                s.mip = (s.mip & ~((1 << 3) | (1 << 7) | (1 << 11))) |
-                    (value & ((1 << 3) | (1 << 7) | (1 << 11)));
+                s.mip = (s.mip & ~(1 << 1)) | (value & (1 << 1));
                 return;
             }
             if (csr === 0xb00 || csr === 0xb02 || csr === 0xb80 || csr === 0xb82 ||
