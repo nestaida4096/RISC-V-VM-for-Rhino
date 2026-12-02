@@ -53,6 +53,10 @@
             var leaf = (pte & 0x0e) !== 0;
             var level = 1;
             if (!leaf) {
+                if (ppn > 0x000fffff) {
+                    return markAccessFault(new Error("Sv32 second-level page table exceeds 32-bit physical bus"),
+                        access === "fetch" ? 1 : (access === "load" ? 5 : 7), va);
+                }
                 var nextPteAddress = (((ppn << 12) + (((va >>> 12) & 1023) * 4)) >>> 0);
                 pteAddress = nextPteAddress;
                 try { pte = oldLoad32.call(vm, nextPteAddress) >>> 0; }
