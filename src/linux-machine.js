@@ -155,6 +155,9 @@
             platform.pushUartInput(text);
             sbi.pushConsoleInput(text);
         };
+        machine.injectUartLineStatusError = function (mask) {
+            platform.injectUartLineStatusError(mask);
+        };
         return machine;
     }
 
