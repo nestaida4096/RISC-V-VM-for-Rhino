@@ -45,6 +45,9 @@
             var start = address === undefined ? machine.initrdAddress : address;
             return platform.loadBytes(start, bytes);
         };
+        machine.loadELF = function (bytes, loadBias) {
+            return platform.loadELF32(bytes, loadBias);
+        };
         machine.prepare = function (kernelBytes, initrdBytes, bootOptions) {
             bootOptions = bootOptions || {};
             var kernelAddress = bootOptions.kernelAddress === undefined ?
