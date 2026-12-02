@@ -28,6 +28,8 @@
         this.plicClaimed = [0, 0];
         this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
         this.uartInput = [];
+        this.uartDLL = 1;
+        this.uartDLM = 0;
         this.uart[5] = 0x60;
         this.uartOutput = "";
         this._installBus();
@@ -155,7 +157,8 @@
         this._refreshInterrupts();
     };
     Platform.prototype._uartRead = function (r) {
-        if (r === 0 && (this.uart[3] & 0x80)) return this.uart[0];
+        if (r === 0 && (this.uart[3] & 0x80)) return this.uartDLL;
+        if (r === 1 && (this.uart[3] & 0x80)) return this.uartDLM;
         if (r === 0) {
             var received = this.uartInput.length ? this.uartInput.shift() : 0;
             this._refreshInterrupts();
