@@ -209,7 +209,7 @@ INFO_EOF
 main() {
     [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
 
-    for cmd in curl tar make gcc sed grep find sort cpio gzip mknod; do
+    for cmd in curl tar make gcc sed grep find sort cpio gzip mknod cp chmod rm mkdir; do
         need_command "$cmd"
     done
     need_command "${CROSS_COMPILE}gcc"
