@@ -112,6 +112,9 @@
             }
             platform.loadBytes(dtbAddress, dtbBytes);
             var dtb = { address: dtbAddress, size: dtbBytes.length };
+            sbi.shutdown = false;
+            sbi.shutdownReason = 0;
+            sbi.consoleInput = [];
             platform.bootLinux(kernelAddress, dtbAddress, initrdStart, initrdEnd);
             return {
                 kernelAddress: kernelAddress,
