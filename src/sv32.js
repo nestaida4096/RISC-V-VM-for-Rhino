@@ -70,27 +70,48 @@
             vm.tlb[key] = physicalPage;
             return (physicalPage | (va & 4095)) >>> 0;
         }
+        function markAccessFault(error, cause, address) {
+            error.rv32AccessFault = cause;
+            error.rv32FaultAddress = address >>> 0;
+            throw error;
+        }
         vm.fetch32 = function (va) {
             var pa = translate(va, "fetch");
-            return oldLoad32.call(vm, pa);
+            try { return oldLoad32.call(vm, pa); }
+            catch (error) { return markAccessFault(error, 1, va); }
         };
-        vm.load8 = function (a) { return oldLoad8.call(vm, translate(a, "load")); };
-        vm.load16 = function (a) { return oldLoad16.call(vm, translate(a, "load")); };
-        vm.load32 = function (a) { return oldLoad32.call(vm, translate(a, "load")); };
+        vm.load8 = function (a) {
+            var pa = translate(a, "load");
+            try { return oldLoad8.call(vm, pa); }
+            catch (error) { return markAccessFault(error, 5, a); }
+        };
+        vm.load16 = function (a) {
+            var pa = translate(a, "load");
+            try { return oldLoad16.call(vm, pa); }
+            catch (error) { return markAccessFault(error, 5, a); }
+        };
+        vm.load32 = function (a) {
+            var pa = translate(a, "load");
+            try { return oldLoad32.call(vm, pa); }
+            catch (error) { return markAccessFault(error, 5, a); }
+        };
         vm.store8 = function (a, v) {
             var pa = translate(a, "store");
             if (vm.reservation !== undefined && vm.reservation === pa) vm.reservation = -1;
-            return oldStore8.call(vm, pa, v);
+            try { return oldStore8.call(vm, pa, v); }
+            catch (error) { return markAccessFault(error, 7, a); }
         };
         vm.store16 = function (a, v) {
             var pa = translate(a, "store");
             if (vm.reservation !== undefined && vm.reservation >= pa && vm.reservation < pa + 2) vm.reservation = -1;
-            return oldStore16.call(vm, pa, v);
+            try { return oldStore16.call(vm, pa, v); }
+            catch (error) { return markAccessFault(error, 7, a); }
         };
         vm.store32 = function (a, v) {
             var pa = translate(a, "store");
             if (vm.reservation !== undefined && vm.reservation >= pa && vm.reservation < pa + 4) vm.reservation = -1;
-            return oldStore32.call(vm, pa, v);
+            try { return oldStore32.call(vm, pa, v); }
+            catch (error) { return markAccessFault(error, 7, a); }
         };
         vm.translateAddress = translate;
         vm.flushTLB = function () { vm.tlb = {}; };
