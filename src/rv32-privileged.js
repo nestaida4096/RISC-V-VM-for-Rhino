@@ -147,7 +147,18 @@
         vm.step = function () {
             if (this.halted) return false;
             var pc = this.pc >>> 0;
-            var ins = this.load32(pc) >>> 0;
+            var ins;
+            try {
+                ins = (this.fetch32 ? this.fetch32(pc) : this.load32(pc)) >>> 0;
+            } catch (fetchError) {
+                if (fetchError && fetchError.rv32PageFault) {
+                    this.steps++;
+                    this.csrs.cycle++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
+                }
+                throw fetchError;
+            }
             var opcode = ins & 127;
             var rd = (ins >>> 7) & 31;
             var f3 = (ins >>> 12) & 7;
@@ -233,7 +244,18 @@
                 return !this.halted;
             }
 
-            var result = oldStep.call(this);
+            var result;
+            try {
+                result = oldStep.call(this);
+            } catch (executionError) {
+                if (executionError && executionError.rv32PageFault) {
+                    this.steps++;
+                    this.csrs.cycle++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
+                }
+                throw executionError;
+            }
             if (result) this.csrs.instret++;
             this.csrs.cycle++;
             this.csrs.time++;
