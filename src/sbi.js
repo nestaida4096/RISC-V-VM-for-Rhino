@@ -71,7 +71,6 @@
         if (ext === SBI_EXT_IPI && fid === 0) {
             if (arg1 === 0 && (arg0 & 1)) {
                 vm.csrs.mip |= (1 << 1);
-                vm.pendingInterrupts |= (1 << 1);
             }
             this._ret(SBI_SUCCESS, 0);
             return true;
