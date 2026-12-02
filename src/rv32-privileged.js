@@ -84,9 +84,12 @@
             if (csr === 0x104) return s.mie & s.mideleg;
             if (csr === 0x144) return s.mip & s.mideleg;
             if (csr === 0x180) return s.satp;
-            if (csr === 0xc00) return s.cycle | 0;
+            if (csr === 0xc00 || csr === 0xb00) return s.cycle | 0;
             if (csr === 0xc01) return s.time | 0;
-            if (csr === 0xc02) return s.instret | 0;
+            if (csr === 0xc02 || csr === 0xb02) return s.instret | 0;
+            if (csr === 0xc80 || csr === 0xb80) return Math.floor(s.cycle / 4294967296) | 0;
+            if (csr === 0xc81) return Math.floor(s.time / 4294967296) | 0;
+            if (csr === 0xc82 || csr === 0xb82) return Math.floor(s.instret / 4294967296) | 0;
             if (s[csr] !== undefined) return s[csr] | 0;
             return 0;
         };
@@ -114,8 +117,9 @@
                     (value & ((1 << 3) | (1 << 7) | (1 << 11)));
                 return;
             }
-            if (csr === 0xb00 || csr === 0xc00 || csr === 0xc01 || csr === 0xc02) return;
-            if (csr === 0xb02) return;
+            if (csr === 0xb00 || csr === 0xb02 || csr === 0xb80 || csr === 0xb82 ||
+                csr === 0xc00 || csr === 0xc01 || csr === 0xc02 ||
+                csr === 0xc80 || csr === 0xc81 || csr === 0xc82) return;
             s[csr] = value;
         };
         vm._takeTrap = function (cause, value, interrupt) {
