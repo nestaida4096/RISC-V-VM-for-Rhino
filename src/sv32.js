@@ -31,7 +31,9 @@
             if (effectivePrivilege === 3) return va;
             var vpn = va >>> 12;
             var permissionMode = (vm.csrs.mstatus >>> 18) & 3;
-            var key = vpn + ":" + access + ":" + effectivePrivilege + ":" + permissionMode;
+            var accessIndex = access === "fetch" ? 0 : (access === "load" ? 1 : 2);
+            var key = vpn * 64 + accessIndex * 16 +
+                effectivePrivilege * 4 + permissionMode;
             var cached = vm.tlb[key];
             if (cached !== undefined) return (cached | (va & 4095)) >>> 0;
             var satp = vm.csrs.satp >>> 0;
