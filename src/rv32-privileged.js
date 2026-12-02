@@ -382,9 +382,20 @@
                     }
                 } else if (ins === 0x00000073) { // ECALL
                     if (this.privilege === 1 && this.sbi) {
+                        this._takeTrap(9, 0, false);
                         this.csrs.mepc = next;
                         this.sbi.handleEcall();
-                        next = this.csrs.mepc >>> 0;
+                        systemTrap = true;
+                        if (!this.halted) {
+                            var returnStatus = this.csrs.mstatus;
+                            var returnPrivilege = (returnStatus >>> 11) & 3;
+                            this.csrs.mstatus = returnStatus & ~(3 << 11);
+                            this.csrs.mstatus = (this.csrs.mstatus & ~(1 << 3)) |
+                                (((returnStatus >>> 7) & 1) << 3);
+                            this.csrs.mstatus |= 1 << 7;
+                            this.privilege = returnPrivilege;
+                            next = this.csrs.mepc >>> 0;
+                        } else next = this.pc;
                     } else {
                         this._takeTrap(this.privilege === 0 ? 8 :
                             (this.privilege === 1 ? 9 : 11), 0, false);
