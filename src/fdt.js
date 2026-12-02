@@ -167,6 +167,7 @@
         b.u32("#address-cells", 1);
         b.u32("#size-cells", 1);
         b.string("compatible", "riscv-virtio");
+        b.string("model", "Rhino RV32 Linux virtual machine");
 
         b.beginNode("aliases");
         b.string("serial0", "/soc/serial@" + (uartBase >>> 0).toString(16));
