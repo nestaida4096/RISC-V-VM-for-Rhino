@@ -24,7 +24,8 @@
             va >>>= 0;
             if (vm.privilege === 3 || !vm.csrs || !(vm.csrs.satp & 0x80000000)) return va;
             var vpn = va >>> 12;
-            var key = vpn + ":" + access + ":" + vm.privilege;
+            var permissionMode = (vm.csrs.mstatus >>> 18) & 3;
+            var key = vpn + ":" + access + ":" + vm.privilege + ":" + permissionMode;
             var cached = vm.tlb[key];
             if (cached !== undefined) return (cached | (va & 4095)) >>> 0;
             var satp = vm.csrs.satp >>> 0;
