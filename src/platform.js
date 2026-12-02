@@ -28,6 +28,7 @@
         this.plicClaimed = [0, 0];
         this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
         this.uartInput = [];
+        this.uartTxInterruptPending = false;
         this.uartDLL = 1;
         this.uartDLM = 0;
         this.uart[5] = 0x60;
@@ -164,7 +165,15 @@
             this._refreshInterrupts();
             return received;
         }
-        if (r === 2) return (this.uartInput.length && (this.uart[1] & 1)) ? 0x04 : 0x01;
+        if (r === 2) {
+            if (this.uartInput.length && (this.uart[1] & 1)) return 0x04;
+            if (this.uartTxInterruptPending && (this.uart[1] & 2)) {
+                this.uartTxInterruptPending = false;
+                this._refreshInterrupts();
+                return 0x02;
+            }
+            return 0x01;
+        }
         if (r === 5) return 0x60 | (this.uartInput.length ? 1 : 0);
         return this.uart[r] || 0;
     };
@@ -177,14 +186,17 @@
             this.uartOutput += ch;
             this.vm.output += ch;
             if (this.vm.onOutput) this.vm.onOutput(ch);
+            if (this.uart[1] & 2) this.uartTxInterruptPending = true;
         } else if (r < 8) {
             this.uart[r] = v;
+            if (r === 1 && (v & 2)) this.uartTxInterruptPending = true;
             if (r === 2 && (v & 2)) this.uartInput = [];
             this._refreshInterrupts();
         }
     };
     Platform.prototype._refreshInterrupts = function () {
-        if (this.uartInput.length && (this.uart[1] & 1)) this.plicPending |= (1 << 10);
+        if ((this.uartInput.length && (this.uart[1] & 1)) ||
+            (this.uartTxInterruptPending && (this.uart[1] & 2))) this.plicPending |= (1 << 10);
         else this.plicPending &= ~(1 << 10);
         var bits = this.vm.pendingInterrupts | 0;
         if (this.msip) bits |= (1 << 3); else bits &= ~(1 << 3);
