@@ -217,7 +217,14 @@
             else throw new Error("Illegal register ALU instruction at 0x" + pc.toString(16));
             this._write(rd, value);
             break;
-        case 0x0f: // FENCE: single-hart interpreter needs no additional action.
+        case 0x0f: // FENCE / FENCE.I
+            if (funct3 === 0) {
+                if (rd !== 0 || rs1 !== 0) throw new Error("Illegal FENCE encoding at 0x" + pc.toString(16));
+            } else if (funct3 === 1) {
+                if (rd !== 0 || rs1 !== 0 || (ins >>> 20) !== 0) {
+                    throw new Error("Illegal FENCE.I encoding at 0x" + pc.toString(16));
+                }
+            } else throw new Error("Illegal FENCE funct3 at 0x" + pc.toString(16));
             break;
         case 0x73: // SYSTEM
             if (ins === 0x00100073) { // EBREAK: stop the current test program.
