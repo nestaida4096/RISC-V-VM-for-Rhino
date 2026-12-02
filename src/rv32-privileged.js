@@ -52,8 +52,8 @@
         vm.csrs = {};
         vm.csrs.mstatus = 0;
         vm.csrs.misa = 0x40001105; // RV32, IMA
-        vm.csrs.medeleg = 0;
-        vm.csrs.mideleg = 0;
+        vm.csrs.medeleg = 0x0000b1ff;
+        vm.csrs.mideleg = (1 << 1) | (1 << 5) | (1 << 9);
         vm.csrs.mie = 0;
         vm.csrs.mip = 0;
         vm.csrs.mtvec = 0;
@@ -131,7 +131,7 @@
                 s.mstatus = (s.mstatus & ~(1 << 5)) | (((status >>> 1) & 1) << 5);
                 s.mstatus &= ~(1 << 1);
                 this.privilege = 1;
-                this.pc = (s.stvec & ~3) >>> 0;
+                this.pc = ((s.stvec & ~3) + (interrupt && (s.stvec & 3) === 1 ? cause * 4 : 0)) >>> 0;
             } else {
                 s.mepc = this.pc >>> 0;
                 s.mcause = ((interrupt ? 0x80000000 : 0) | cause) | 0;
@@ -140,12 +140,38 @@
                 s.mstatus = (s.mstatus & ~(1 << 7)) | (((status >>> 3) & 1) << 7);
                 s.mstatus &= ~(1 << 3);
                 this.privilege = 3;
-                this.pc = (s.mtvec & ~3) >>> 0;
+                this.pc = ((s.mtvec & ~3) + (interrupt && (s.mtvec & 3) === 1 ? cause * 4 : 0)) >>> 0;
             }
+        };
+
+        vm._checkInterrupt = function () {
+            var pending = ((this.pendingInterrupts || 0) | this.csrs.mip) & 0x00000aaa;
+            var enabled = pending & this.csrs.mie;
+            var candidates = [11, 3, 7, 9, 1, 5];
+            var i, cause, delegated, globalEnabled;
+            for (i = 0; i < candidates.length; i++) {
+                cause = candidates[i];
+                if (!(enabled & (1 << cause))) continue;
+                delegated = (this.csrs.mideleg & (1 << cause)) !== 0 && this.privilege !== 3;
+                globalEnabled = delegated ?
+                    (this.privilege < 1 || (this.privilege === 1 && (this.csrs.mstatus & (1 << 1)))) :
+                    (this.privilege < 3 || (this.privilege === 3 && (this.csrs.mstatus & (1 << 3))));
+                if (globalEnabled) {
+                    this._takeTrap(cause, 0, true);
+                    return true;
+                }
+            }
+            return false;
         };
 
         vm.step = function () {
             if (this.halted) return false;
+            if (this._checkInterrupt()) {
+                this.steps++;
+                this.csrs.cycle++;
+                if (this.platform) this.platform.tick(1);
+                return true;
+            }
             var pc = this.pc >>> 0;
             var ins;
             try {
