@@ -208,8 +208,7 @@
         if (vm.csrs) {
             vm.privilege = 1;
             vm.csrs.satp = 0;
-            vm.csrs.mstatus &= ~((3 << 11) | (1 << 1) | (1 << 5));
-            vm.csrs.mstatus |= (1 << 7) | (1 << 3);
+            vm.csrs.mstatus = (1 << 7);
             vm.tlb = {};
         }
         vm.bootInfo = {
