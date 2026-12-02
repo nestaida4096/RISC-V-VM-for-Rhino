@@ -82,7 +82,8 @@
             var s = this.csrs;
             if (csr === 0x100) return s.mstatus & 0x800de762; // sstatus view
             if (csr === 0x104) return s.mie & s.mideleg;
-            if (csr === 0x144) return s.mip & s.mideleg;
+            if (csr === 0x144) return (s.mip | (this.pendingInterrupts || 0)) & s.mideleg;
+            if (csr === 0x344) return s.mip | (this.pendingInterrupts || 0);
             if (csr === 0x180) return s.satp;
             if (csr === 0xc00 || csr === 0xb00) return s.cycle | 0;
             if (csr === 0xc01) return s.time | 0;
@@ -101,7 +102,7 @@
                 return;
             }
             if (csr === 0x104) { s.mie = (s.mie & ~s.mideleg) | (value & s.mideleg); return; }
-            if (csr === 0x144) { s.mip = (s.mip & ~s.mideleg) | (value & s.mideleg); return; }
+            if (csr === 0x144) { s.mip = (s.mip & ~(1 << 1)) | (value & (1 << 1)); return; }
             if (csr === 0x180) {
                 s.satp = (value >>> 31) ? value : 0;
                 this.tlb = {};
