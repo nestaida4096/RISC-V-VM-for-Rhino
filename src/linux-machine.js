@@ -65,6 +65,13 @@
             var initrdStart = initrdLength ? initrdAddress : 0;
 
             if (!kernelLength) throw new Error("Linux kernel image is empty");
+            if ((kernelAddress & 0x1fffff) !== 0 || kernelAddress < ramStart + 0x200000) {
+                throw new Error("RISC-V Linux Image must be placed at a 2 MiB-aligned address after the first 2 MiB of RAM");
+            }
+            if ((dtbAddress & 7) !== 0) throw new Error("DTB address must be 8-byte aligned");
+            if (initrdLength && (initrdAddress & 4095) !== 0) {
+                throw new Error("Initrd address must be 4 KiB aligned");
+            }
             if (kernelAddress < ramStart || kernelEnd > ramEnd || kernelEnd < kernelAddress) {
                 throw new Error("Kernel image is outside guest RAM");
             }
