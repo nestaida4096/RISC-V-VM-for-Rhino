@@ -87,7 +87,7 @@
 
         vm._readCSR = function (csr) {
             var s = this.csrs;
-            if (csr === 0x100) return s.mstatus & 0x800de762; // sstatus view
+            if (csr === 0x100) return s.mstatus & 0x800de122; // sstatus view
             if (csr === 0x104) return s.mie & s.mideleg;
             if (csr === 0x144) return (s.mip | (this.pendingInterrupts || 0)) & s.mideleg;
             if (csr === 0x344) return s.mip | (this.pendingInterrupts || 0);
@@ -105,7 +105,7 @@
             var s = this.csrs;
             value |= 0;
             if (csr === 0x100) {
-                s.mstatus = (s.mstatus & ~0x800de762) | (value & 0x800de762);
+                s.mstatus = (s.mstatus & ~0x800de122) | (value & 0x800de122);
                 return;
             }
             if (csr === 0x104) { s.mie = (s.mie & ~s.mideleg) | (value & s.mideleg); return; }
