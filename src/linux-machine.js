@@ -95,6 +95,7 @@
             return vm.run(maxSteps);
         };
         machine.pushConsoleInput = function (text) {
+            platform.pushUartInput(text);
             sbi.pushConsoleInput(text);
         };
         return machine;
