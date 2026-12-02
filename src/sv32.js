@@ -28,20 +28,22 @@
             var satp = vm.csrs.satp >>> 0;
             var rootPpn = satp & 0x003fffff;
             var rootPteAddress = ((rootPpn << 12) + (((va >>> 22) & 1023) * 4)) >>> 0;
-            var pte = oldLoad32.call(vm, rootPteAddress) >>> 0;
+            var pteAddress = rootPteAddress;
+            var pte = oldLoad32.call(vm, pteAddress) >>> 0;
             if (!(pte & 1)) return pageFault(access, va);
             var ppn = pte >>> 10;
             var leaf = (pte & 0x0e) !== 0;
             var level = 1;
             if (!leaf) {
                 var nextPteAddress = (((ppn << 12) + (((va >>> 12) & 1023) * 4)) >>> 0);
+                pteAddress = nextPteAddress;
                 pte = oldLoad32.call(vm, nextPteAddress) >>> 0;
                 if (!(pte & 1)) return pageFault(access, va);
                 ppn = pte >>> 10;
                 leaf = (pte & 0x0e) !== 0;
                 level = 0;
             }
-            if (!leaf || (pte & 0x80) === 0) return pageFault(access, va);
+            if (!leaf || ((pte & 4) && !(pte & 2))) return pageFault(access, va);
             var user = (pte & 0x10) !== 0;
             var readable = (pte & 2) !== 0;
             var writable = (pte & 4) !== 0;
@@ -57,7 +59,11 @@
                 if (ppn & 1023) return pageFault(access, va);
                 ppn = (ppn & ~1023) | ((va >>> 12) & 1023);
             }
-            if (access === "store" && !(pte & 0x40)) return pageFault(access, va);
+            if (!(pte & 0x40) || (access === "store" && !(pte & 0x80))) {
+                pte |= 0x40;
+                if (access === "store") pte |= 0x80;
+                oldStore32.call(vm, pteAddress, pte);
+            }
             var physicalPage = ((ppn << 12) >>> 0);
             vm.tlb[key] = physicalPage;
             return (physicalPage | (va & 4095)) >>> 0;
