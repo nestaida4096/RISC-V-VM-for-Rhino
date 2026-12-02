@@ -380,7 +380,8 @@
                         next = this.csrs.sepc >>> 0;
                     }
                 } else if (ins === 0x10500073) { // WFI
-                    if (this.privilege < 3 && (this.csrs.mstatus & (1 << 21))) {
+                    if (this.privilege === 0 ||
+                        (this.privilege === 1 && (this.csrs.mstatus & (1 << 21)))) {
                         this._takeTrap(2, ins, false);
                         next = this.pc;
                         systemTrap = true;
