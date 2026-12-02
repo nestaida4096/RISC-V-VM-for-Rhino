@@ -241,7 +241,8 @@
             }
 
             if (opcode === 0x33 && f7 === 1) {
-                if (f3 === 0) value = Math.imul ? Math.imul(a, b) : (a * b) | 0;
+                if (f3 === 0) value = (((a & 65535) * (b & 65535)) +
+                    ((((a >>> 16) * (b & 65535) + (b >>> 16) * (a & 65535)) << 16))) | 0;
                 else if (f3 === 1) value = mulHighSigned(a, b, false, false);
                 else if (f3 === 2) value = mulHighSigned(a, b, false, true);
                 else if (f3 === 3) value = mulHighSigned(a, b, true, true);
@@ -262,7 +263,7 @@
                     else {
                         var mp = (this.csrs.mstatus >>> 11) & 3;
                         var ms = this.csrs.mstatus;
-                        this.csrs.mstatus = (ms & ~(3 << 11)) | (3 << 11);
+                        this.csrs.mstatus = ms & ~(3 << 11);
                         this.csrs.mstatus = (this.csrs.mstatus & ~(1 << 3)) | (((ms >>> 7) & 1) << 3);
                         this.csrs.mstatus |= 1 << 7;
                         this.privilege = mp;
@@ -273,7 +274,7 @@
                     else {
                         var ss = this.csrs.mstatus;
                         var spp = (ss >>> 8) & 1;
-                        this.csrs.mstatus = (ss & ~(1 << 8)) | (1 << 8);
+                        this.csrs.mstatus = ss & ~(1 << 8);
                         this.csrs.mstatus = (this.csrs.mstatus & ~(1 << 1)) | (((ss >>> 5) & 1) << 1);
                         this.csrs.mstatus |= 1 << 5;
                         this.privilege = spp;
