@@ -51,7 +51,7 @@
         vm.privilege = 3; // M-mode
         vm.csrs = {};
         vm.csrs.mstatus = 0;
-        vm.csrs.misa = 0x40001105; // RV32, IMA
+        vm.csrs.misa = 0x40001101; // RV32, IMA; C is not advertised
         vm.csrs.medeleg = 0x0000b1ff;
         vm.csrs.mideleg = (1 << 1) | (1 << 5) | (1 << 9);
         vm.csrs.mie = 0;
