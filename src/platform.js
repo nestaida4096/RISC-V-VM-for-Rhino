@@ -304,14 +304,19 @@
     Platform.prototype.bootLinux = function (kernelAddress, dtbAddress, initrdStart, initrdEnd) {
         var vm = this.vm;
         vm.pc = u32(kernelAddress);
+        var registerIndex;
+        for (registerIndex = 0; registerIndex < 32; registerIndex++) vm.regs[registerIndex] = 0;
         vm.regs[10] = 0;
         vm.regs[11] = u32(dtbAddress);
+        vm.regs[12] = 0;
         vm.regs[0] = 0;
         vm.halted = false;
         if (vm.csrs) {
             vm.privilege = 1;
             vm.csrs.satp = 0;
             vm.csrs.mstatus = (1 << 7);
+            vm.csrs.mcounteren = 7;
+            vm.csrs.scounteren = 7;
             vm.csrs.mie |= (1 << 7);
             vm.csrs.mip &= ~(1 << 5);
             this.supervisorTimerPending = false;
