@@ -162,6 +162,12 @@
                     (this.privilege < 1 || (this.privilege === 1 && (this.csrs.mstatus & (1 << 1)))) :
                     (this.privilege < 3 || (this.privilege === 3 && (this.csrs.mstatus & (1 << 3))));
                 if (globalEnabled) {
+                    if (cause === 7 && this.privilege < 3 &&
+                        this.sbi && this.platform &&
+                        this.platform.handleMachineTimerInterrupt) {
+                        this.platform.handleMachineTimerInterrupt();
+                        return true;
+                    }
                     this._takeTrap(cause, 0, true);
                     return true;
                 }
