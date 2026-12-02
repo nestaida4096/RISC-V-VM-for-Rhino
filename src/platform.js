@@ -177,6 +177,7 @@
         }
         if (r === 2) {
             var fifoStatus = (this.uartFCR & 1) ? 0xc0 : 0;
+            if (this.uartLineStatusErrors && (this.uart[1] & 4)) return fifoStatus | 0x06;
             if (this.uartInput.length && (this.uart[1] & 1)) return fifoStatus | 0x04;
             if (this.uartTxInterruptPending && (this.uart[1] & 2)) {
                 this.uartTxInterruptPending = false;
@@ -215,7 +216,8 @@
         }
     };
     Platform.prototype._refreshInterrupts = function () {
-        if (((this.uartInput.length && (this.uart[1] & 1)) ||
+        if (((this.uartLineStatusErrors && (this.uart[1] & 4)) ||
+            (this.uartInput.length && (this.uart[1] & 1)) ||
             (this.uartTxInterruptPending && (this.uart[1] & 2))) &&
             !(this.plicInService & (1 << 10))) this.plicPending |= (1 << 10);
         else this.plicPending &= ~(1 << 10);
