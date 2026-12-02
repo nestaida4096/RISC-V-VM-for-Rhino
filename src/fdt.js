@@ -187,7 +187,7 @@
         b.beginNode("interrupt-controller");
         b.u32("#interrupt-cells", 1);
         b.string("compatible", "riscv,cpu-intc");
-        b.string("interrupt-controller", "");
+        b.property("interrupt-controller", []);
         b.u32("phandle", 2);
         b.endNode();
         b.endNode();
