@@ -38,7 +38,7 @@ var boot = machine.prepare(kernelBytes, initrdBytes, {
 
 // Start the interpreter. Choose a sufficiently large instruction budget.
 // Optional: feed characters into the guest 16550 UART.
-machine.pushConsoleInput("help\\n");
+machine.pushConsoleInput("help\n");
 
 var result = machine.run(100000000);
 ```
