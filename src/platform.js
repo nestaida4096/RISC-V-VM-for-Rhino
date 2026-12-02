@@ -163,6 +163,13 @@
         else bits &= ~(1 << 7);
         if (this._nextPlicInterrupt()) bits |= (1 << 11);
         this.vm.pendingInterrupts = bits;
+        if (this.vm.csrs) {
+            if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) {
+                this.vm.csrs.mip |= (1 << 5);
+            } else {
+                this.vm.csrs.mip &= ~(1 << 5);
+            }
+        }
     };
     Platform.prototype.tick = function (instructions) {
         this.mtime += (instructions === undefined ? this.instructionsPerTick : instructions);
@@ -185,6 +192,13 @@
         vm.regs[11] = u32(dtbAddress);
         vm.regs[0] = 0;
         vm.halted = false;
+        if (vm.csrs) {
+            vm.privilege = 1;
+            vm.csrs.satp = 0;
+            vm.csrs.mstatus &= ~((3 << 11) | (1 << 1) | (1 << 5));
+            vm.csrs.mstatus |= (1 << 7) | (1 << 3);
+            vm.tlb = {};
+        }
         vm.bootInfo = {
             hartId: 0,
             dtbAddress: u32(dtbAddress),
