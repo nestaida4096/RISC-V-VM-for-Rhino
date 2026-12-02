@@ -253,6 +253,10 @@
         this.supervisorTimerPending = true;
         this._refreshInterrupts(false);
     };
+    Platform.prototype.injectUartLineStatusError = function (mask) {
+        this.uartLineStatusErrors |= mask & 0x1e;
+        this._refreshInterrupts(true);
+    };
     Platform.prototype.pushUartInput = function (text) {
         var i;
         for (i = 0; i < text.length; i++) {
