@@ -1,0 +1,81 @@
+# RISC-V VM for Rhino
+
+Pure JavaScript RISC-V machine intended to run in Rhino. The host runtime is
+provided separately; this repository contains the emulator and boot support,
+not a filesystem or process launcher.
+
+## Module load order
+
+Load these scripts in the listed order from the Rhino host:
+
+1. `src/rv32.js`
+2. `src/rv32-privileged.js`
+3. `src/platform.js`
+4. `src/sv32.js`
+5. `src/fdt.js`
+6. `src/sbi.js`
+7. `src/linux-machine.js`
+
+The code uses ES5 syntax and does not require Node.js, Java interop, CommonJS,
+or third-party libraries.
+
+## Create a Linux machine
+
+```javascript
+var machine = RV32LinuxMachine.create({
+    ramBase: 0x80000000,
+    ramSize: 128 * 1024 * 1024,
+    clockHz: 10000000,
+    onOutput: function (character) {
+        // Forward guest serial output to the host terminal.
+    }
+});
+
+// kernelBytes and initrdBytes are byte arrays supplied by the host runtime.
+var boot = machine.prepare(kernelBytes, initrdBytes, {
+    bootargs: "console=ttyS0 earlycon=sbi rdinit=/init"
+});
+
+// Start the interpreter. Choose a sufficiently large instruction budget.
+var result = machine.run(100000000);
+```
+
+The default layout is:
+
+| Region | Address |
+|---|---:|
+| RAM | `0x80000000` - `0x87ffffff` (128 MiB) |
+| Kernel entry | `0x80200000` |
+| Initrd | `0x84000000` |
+| DTB | `0x87fe0000` |
+| CLINT | `0x02000000` |
+| PLIC | `0x0c000000` |
+| 16550 UART | `0x10000000` |
+
+RAM is allocated in 4 KiB pages on demand, so constructing a 128 MiB address
+space does not eagerly allocate 128 MiB of JavaScript array entries.
+
+## Current architecture coverage
+
+- RV32I integer, branch, jump, load/store and fence instructions
+- RV32M multiply/divide/remainder instructions
+- RV32A LR/SC and AMO word operations for the single-hart machine
+- Machine and supervisor CSR state, ECALL, MRET, SRET, WFI and SFENCE.VMA
+- Sv32 two-level page tables, superpages, access permissions and A/D updates
+- CLINT timer/software interrupt registers
+- PLIC M-mode and S-mode contexts
+- 16550-compatible transmit path and SBI console output
+- SBI BASE, TIME and SRST calls
+- FDT/DTB generation, kernel/initrd placement and S-mode entry setup
+
+## Important limitations
+
+This is an implementation target, not a claim of verified Linux compatibility.
+The interpreter still needs end-to-end validation against a matching RV32 Linux
+kernel and initramfs. In particular, instruction/CSR corner cases, interrupt
+timing, UART receive behavior, PLIC source behavior, SBI conformance, and
+platform-specific Linux driver expectations may need further work.
+
+There is no virtio block device. Use an initramfs with an `/init` program for
+the initial Linux boot target. The host runtime must supply kernel and initrd
+bytes; this project deliberately does not implement file access.
