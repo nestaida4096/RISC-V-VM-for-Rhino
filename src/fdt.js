@@ -149,6 +149,8 @@
         var uartSize = options.uartSize === undefined ? 0x100 : options.uartSize;
         var clintBase = options.clintBase === undefined ? 0x02000000 : options.clintBase;
         var clintSize = options.clintSize === undefined ? 0x10000 : options.clintSize;
+        var plicBase = options.plicBase === undefined ? 0x0c000000 : options.plicBase;
+        var plicSize = options.plicSize === undefined ? 0x400000 : options.plicSize;
         var clockHz = options.clockHz || 10000000;
         var b = new FDTBuilder();
 
@@ -159,6 +161,10 @@
 
         b.beginNode("chosen");
         b.string("bootargs", options.bootargs || "console=ttyS0 earlycon=sbi");
+        if (options.initrdStart !== undefined && options.initrdEnd !== undefined) {
+            b.u32("linux,initrd-start", options.initrdStart);
+            b.u32("linux,initrd-end", options.initrdEnd);
+        }
         b.endNode();
 
         b.beginNode("memory@" + (memoryBase >>> 0).toString(16));
@@ -199,6 +205,16 @@
         b.u32Array("interrupts-extended", [2, 3, 2, 7]);
         b.endNode();
 
+        b.beginNode("plic@" + (plicBase >>> 0).toString(16));
+        b.string("compatible", "sifive,plic-1.0.0", "riscv,plic0");
+        b.u32Array("reg", [plicBase, plicSize]);
+        b.u32("#interrupt-cells", 1);
+        b.string("interrupt-controller", "");
+        b.u32("riscv,ndev", 31);
+        b.u32("phandle", 3);
+        b.u32Array("interrupts-extended", [2, 11, 2, 9]);
+        b.endNode();
+
         b.beginNode("serial@" + (uartBase >>> 0).toString(16));
         b.string("compatible", "ns16550a");
         b.u32Array("reg", [uartBase, uartSize]);
@@ -206,7 +222,7 @@
         b.u32("current-speed", 115200);
         b.u32("reg-shift", 0);
         b.u32("reg-io-width", 1);
-        b.u32("interrupt-parent", 2);
+        b.u32("interrupt-parent", 3);
         b.u32("interrupts", 10);
         b.endNode();
 
