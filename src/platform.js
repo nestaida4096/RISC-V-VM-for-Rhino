@@ -23,9 +23,9 @@
         this.msip = 0;
         this.plicPriority = {};
         this.plicPending = 0;
-        this.plicEnable = 0;
-        this.plicThreshold = 0;
-        this.plicClaimed = 0;
+        this.plicEnable = [0, 0];
+        this.plicThreshold = [0, 0];
+        this.plicClaimed = [0, 0];
         this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
         this.uart[5] = 0x60;
         this.uartOutput = "";
@@ -106,31 +106,43 @@
         this._refreshInterrupts();
     };
     Platform.prototype._plicRead = function (o) {
-        if (o === 4) return this.plicPending;
-        if (o === 0x2000) return this.plicEnable;
-        if (o === 0x200000) return this.plicThreshold;
-        if (o === 0x200004) {
-            var id = this._nextPlicInterrupt();
-            this.plicClaimed = id;
-            this.plicPending &= ~(1 << id);
-            return id;
-        }
+        if (o === 0x1000) return this.plicPending;
         if (o >= 4 && o < 0x1000 && (o & 3) === 0) return this.plicPriority[o >>> 2] || 0;
+        if (o >= 0x2000 && o < 0x2100) {
+            var enableContext = Math.floor((o - 0x2000) / 0x80);
+            if (enableContext < 2 && ((o - 0x2000) % 0x80) === 0) return this.plicEnable[enableContext];
+        }
+        if (o >= 0x200000 && o < 0x202000) {
+            var context = Math.floor((o - 0x200000) / 0x1000);
+            var register = (o - 0x200000) & 0xfff;
+            if (context < 2 && register === 0) return this.plicThreshold[context];
+            if (context < 2 && register === 4) {
+                var id = this._nextPlicInterrupt(context);
+                this.plicClaimed[context] = id;
+                this.plicPending &= ~(1 << id);
+                return id;
+            }
+        }
         return 0;
     };
     Platform.prototype._plicWrite = function (o, v) {
         v = u32(v);
-        if (o === 0x2000) this.plicEnable = v;
-        else if (o === 0x200000) this.plicThreshold = v;
-        else if (o === 0x200004) {
-            if (v === this.plicClaimed) this.plicClaimed = 0;
-        } else if (o >= 4 && o < 0x1000 && (o & 3) === 0) this.plicPriority[o >>> 2] = v & 7;
+        if (o >= 4 && o < 0x1000 && (o & 3) === 0) this.plicPriority[o >>> 2] = v & 7;
+        else if (o >= 0x2000 && o < 0x2100) {
+            var enableContext = Math.floor((o - 0x2000) / 0x80);
+            if (enableContext < 2 && ((o - 0x2000) % 0x80) === 0) this.plicEnable[enableContext] = v;
+        } else if (o >= 0x200000 && o < 0x202000) {
+            var context = Math.floor((o - 0x200000) / 0x1000);
+            var register = (o - 0x200000) & 0xfff;
+            if (context < 2 && register === 0) this.plicThreshold[context] = v;
+            else if (context < 2 && register === 4 && v === this.plicClaimed[context]) this.plicClaimed[context] = 0;
+        }
         this._refreshInterrupts();
     };
-    Platform.prototype._nextPlicInterrupt = function () {
-        var id, best = 0, priority = this.plicThreshold;
+    Platform.prototype._nextPlicInterrupt = function (context) {
+        var id, best = 0, priority = this.plicThreshold[context] || 0;
         for (id = 1; id < 32; id++) {
-            if ((this.plicPending & this.plicEnable & (1 << id)) !== 0) {
+            if ((this.plicPending & this.plicEnable[context] & (1 << id)) !== 0) {
                 var p = this.plicPriority[id] || 0;
                 if (p > priority) { best = id; priority = p; }
             }
@@ -161,7 +173,8 @@
         if (this.msip) bits |= (1 << 3); else bits &= ~(1 << 3);
         if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) bits |= (1 << 7);
         else bits &= ~(1 << 7);
-        if (this._nextPlicInterrupt()) bits |= (1 << 11);
+        if (this._nextPlicInterrupt(0)) bits |= (1 << 11);
+        if (this._nextPlicInterrupt(1)) bits |= (1 << 9);
         this.vm.pendingInterrupts = bits;
         if (this.vm.csrs) {
             if (this.mtime >= this.mtimecmp + this.mtimecmpHi * 4294967296) {
