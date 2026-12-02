@@ -260,10 +260,15 @@
                 var atomicAddress = a >>> 0;
                 var atomicPhysical, prior, replacement;
                 try {
-                    if (f3 !== 2 || (atomicAddress & 3) ||
-                        (amoFunct5 === 2 && rs2 !== 0)) {
-                        this._takeTrap(f3 !== 2 || (amoFunct5 === 2 && rs2 !== 0) ? 2 : 6,
-                            atomicAddress, false);
+                    if (f3 !== 2 || (amoFunct5 === 2 && rs2 !== 0)) {
+                        this._takeTrap(2, ins, false);
+                        this.steps++;
+                        this.csrs.cycle++;
+                        this.csrs.time++;
+                        if (this.platform) this.platform.tick(1);
+                        return true;
+                    } else if (atomicAddress & 3) {
+                        this._takeTrap(6, atomicAddress, false);
                         this.steps++;
                         this.csrs.cycle++;
                         this.csrs.time++;
