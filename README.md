@@ -19,6 +19,44 @@ Load these scripts in the listed order from the Rhino host:
 The code uses ES5 syntax and does not require Node.js, Java interop, CommonJS,
 or third-party libraries.
 
+## Build a matching Linux image
+
+A Linux-host build script is provided at `tools/build-rv32-linux.sh`. It
+downloads Linux 6.12.1 and BusyBox 1.36.1, builds an RV32 kernel and static
+BusyBox, and creates an initramfs with `/init`.
+
+The build host needs Bash, curl, tar, make, a C/C++ build environment, bc,
+bison, flex, openssl development headers, libelf development headers, cpio,
+gzip, xz-utils, and permission to create the `/dev/console` and `/dev/null`
+device nodes inside the initramfs staging directory.
+
+A Linux-targeting RISC-V cross toolchain is required. It must support
+`-march=rv32ima_zicsr_zifencei -mabi=ilp32` and provide a static C library
+for BusyBox. For example, a matching riscv-gnu-toolchain build can be
+configured for RV32IMA/ILP32. The script's default prefix is
+`riscv64-unknown-linux-gnu-`; override it when your toolchain uses another
+prefix.
+
+Example:
+
+```sh
+CROSS_COMPILE=riscv64-unknown-linux-gnu- \
+  ./tools/build-rv32-linux.sh
+```
+
+The output files are written to `dist/rv32-linux/`:
+
+- `Image` — uncompressed Linux kernel image
+- `initramfs.cpio.gz` — BusyBox-based initial filesystem
+- `build-info.txt` — versions and expected VM load addresses
+
+The build workspace is `.build-rv32-linux/`. Set `WORK_DIR`, `OUTPUT_DIR`,
+`JOBS`, `CROSS_COMPILE`, `MARCH`, `ABI`, `LINUX_VERSION`, or
+`BUSYBOX_VERSION` to override defaults. The script builds artifacts only;
+it does not run or validate the guest Linux image. Linux boot compatibility
+with this VM remains unverified until the generated images are supplied to
+the Rhino host runtime and booted there.
+
 ## Create a Linux machine
 
 ```javascript
