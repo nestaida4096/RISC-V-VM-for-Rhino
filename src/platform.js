@@ -65,16 +65,13 @@
             return oldLoad8.call(vm, a);
         };
         vm.load16 = function (a) {
-            var lo = deviceRead(a), hi = deviceRead(u32(a + 1));
-            if (lo !== null && hi !== null) return (lo | (hi << 8)) & 65535;
+            var d = deviceRead(a);
+            if (d !== null) return d & 65535;
             return oldLoad16.call(vm, a);
         };
         vm.load32 = function (a) {
             var d = deviceRead(a);
-            if (d !== null) {
-                return (d | (deviceRead(u32(a + 1)) << 8) |
-                    (deviceRead(u32(a + 2)) << 16) | (deviceRead(u32(a + 3)) << 24)) | 0;
-            }
+            if (d !== null) return d | 0;
             return oldLoad32.call(vm, a);
         };
         vm.store8 = function (a, v) {
@@ -82,14 +79,11 @@
             oldStore8.call(vm, a, v);
         };
         vm.store16 = function (a, v) {
-            if (deviceWrite(a, v & 255) && deviceWrite(u32(a + 1), (v >>> 8) & 255)) return;
+            if (deviceWrite(a, v & 65535)) return;
             oldStore16.call(vm, a, v);
         };
         vm.store32 = function (a, v) {
-            if (deviceWrite(a, v) &&
-                deviceWrite(u32(a + 1), v >>> 8) &&
-                deviceWrite(u32(a + 2), v >>> 16) &&
-                deviceWrite(u32(a + 3), v >>> 24)) return;
+            if (deviceWrite(a, v >>> 0)) return;
             oldStore32.call(vm, a, v);
         };
     };
