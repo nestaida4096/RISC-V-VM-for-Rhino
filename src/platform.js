@@ -23,6 +23,7 @@
         this.msip = 0;
         this.plicPriority = {};
         this.plicPending = 0;
+        this.plicInService = 0;
         this.plicEnable = [0, 0];
         this.plicThreshold = [0, 0];
         this.plicClaimed = [0, 0];
@@ -124,6 +125,7 @@
                 var id = this._nextPlicInterrupt(context);
                 this.plicClaimed[context] = id;
                 this.plicPending &= ~(1 << id);
+                if (id) this.plicInService |= (1 << id);
                 this._refreshInterrupts();
                 return id;
             }
@@ -140,14 +142,17 @@
             var context = Math.floor((o - 0x200000) / 0x1000);
             var register = (o - 0x200000) & 0xfff;
             if (context < 2 && register === 0) this.plicThreshold[context] = v;
-            else if (context < 2 && register === 4 && v === this.plicClaimed[context]) this.plicClaimed[context] = 0;
+            else if (context < 2 && register === 4 && v === this.plicClaimed[context]) {
+                this.plicInService &= ~(1 << v);
+                this.plicClaimed[context] = 0;
+            }
         }
         this._refreshInterrupts();
     };
     Platform.prototype._nextPlicInterrupt = function (context) {
         var id, best = 0, priority = this.plicThreshold[context] || 0;
         for (id = 1; id < 32; id++) {
-            if ((this.plicPending & this.plicEnable[context] & (1 << id)) !== 0) {
+            if ((this.plicPending & this.plicEnable[context] & ~this.plicInService & (1 << id)) !== 0) {
                 var p = this.plicPriority[id] || 0;
                 if (p > priority) { best = id; priority = p; }
             }
@@ -196,8 +201,9 @@
         }
     };
     Platform.prototype._refreshInterrupts = function () {
-        if ((this.uartInput.length && (this.uart[1] & 1)) ||
-            (this.uartTxInterruptPending && (this.uart[1] & 2))) this.plicPending |= (1 << 10);
+        if (((this.uartInput.length && (this.uart[1] & 1)) ||
+            (this.uartTxInterruptPending && (this.uart[1] & 2))) &&
+            !(this.plicInService & (1 << 10))) this.plicPending |= (1 << 10);
         else this.plicPending &= ~(1 << 10);
         var bits = this.vm.pendingInterrupts | 0;
         if (this.msip) bits |= (1 << 3); else bits &= ~(1 << 3);
