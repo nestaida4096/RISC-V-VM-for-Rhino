@@ -30,6 +30,8 @@
         this.plicClaimed = [0, 0];
         this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
         this.uartInput = [];
+        this.uartFCR = 0;
+        this.uartLineStatusErrors = 0;
         this.uartTxInterruptPending = false;
         this.uartTxBusyTicks = 0;
         this.uartDLL = 1;
@@ -174,15 +176,20 @@
             return received;
         }
         if (r === 2) {
-            if (this.uartInput.length && (this.uart[1] & 1)) return 0x04;
+            var fifoStatus = (this.uartFCR & 1) ? 0xc0 : 0;
+            if (this.uartInput.length && (this.uart[1] & 1)) return fifoStatus | 0x04;
             if (this.uartTxInterruptPending && (this.uart[1] & 2)) {
                 this.uartTxInterruptPending = false;
                 this._refreshInterrupts();
-                return 0x02;
+                return fifoStatus | 0x02;
             }
-            return 0x01;
+            return fifoStatus | 0x01;
         }
-        if (r === 5) return 0x60 | (this.uartInput.length ? 1 : 0);
+        if (r === 5) {
+            var lineStatus = 0x60 | (this.uartInput.length ? 1 : 0) | this.uartLineStatusErrors;
+            this.uartLineStatusErrors = 0;
+            return lineStatus;
+        }
         return this.uart[r] || 0;
     };
     Platform.prototype._uartWrite = function (r, v) {
@@ -199,7 +206,11 @@
         } else if (r < 8) {
             this.uart[r] = v;
             if (r === 1) this.uartTxInterruptPending = !!((v & 2) && !this.uartTxBusyTicks);
-            if (r === 2 && (v & 2)) this.uartInput = [];
+            if (r === 2) {
+                this.uartFCR = v & 0xc9;
+                if (v & 2) this.uartInput = [];
+                if (v & 4) this.uartTxInterruptPending = false;
+            }
             this._refreshInterrupts();
         }
     };
@@ -233,8 +244,11 @@
         this._refreshInterrupts();
     };
     Platform.prototype.pushUartInput = function (text) {
-        var i;
-        for (i = 0; i < text.length; i++) this.uartInput.push(text.charCodeAt(i) & 255);
+        var i, capacity = (this.uartFCR & 1) ? 16 : 1;
+        for (i = 0; i < text.length; i++) {
+            if (this.uartInput.length < capacity) this.uartInput.push(text.charCodeAt(i) & 255);
+            else this.uartLineStatusErrors |= 2;
+        }
         this._refreshInterrupts();
     };
     Platform.prototype.tick = function (instructions) {
