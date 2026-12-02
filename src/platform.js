@@ -380,6 +380,8 @@
             vm.csrs.mcounteren = 7;
             vm.csrs.scounteren = 7;
             vm.csrs.mcountinhibit = 0;
+            vm.csrs.menvcfg = 0;
+            vm.csrs.senvcfg = 0;
             vm.csrs.cycle = 0;
             vm.csrs.time = 0;
             vm.csrs.instret = 0;
