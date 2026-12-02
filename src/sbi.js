@@ -35,12 +35,12 @@
         var arg1 = vm.regs[11] >>> 0;
         var arg2 = vm.regs[12] >>> 0;
 
-        if (ext === 0x00) { // Legacy SBI console putchar
+        if (ext === 0x01) { // Legacy SBI console putchar
             if (this.platform) this.platform._uartWrite(0, arg0 & 255);
             this._ret(0, 0);
             return true;
         }
-        if (ext === 0x01) { // Legacy console getchar
+        if (ext === 0x02) { // Legacy console getchar
             this._ret(this.consoleInput.length ? this.consoleInput.shift() : -1, 0);
             return true;
         }
@@ -48,10 +48,12 @@
             if (fid === 0) this._ret(SBI_SUCCESS, 2); // SBI spec version 0.2
             else if (fid === 1) this._ret(SBI_SUCCESS, 0x52564953); // "RVIS"
             else if (fid === 2) this._ret(SBI_SUCCESS, 1);
-            else if (fid === 3) this._ret(SBI_SUCCESS, 1);
-            else if (fid === 4) this._ret(SBI_SUCCESS, 1);
-            else if (fid === 5) this._ret(SBI_SUCCESS, 1);
-            else if (fid === 6) this._ret(SBI_SUCCESS, 1);
+            else if (fid === 3) {
+                var probed = arg0 === SBI_EXT_BASE || arg0 === SBI_EXT_TIME ||
+                    arg0 === SBI_EXT_SRST;
+                this._ret(SBI_SUCCESS, probed ? 1 : 0);
+            }
+            else if (fid === 4 || fid === 5 || fid === 6) this._ret(SBI_SUCCESS, 0);
             else this._ret(SBI_ERR_NOT_SUPPORTED, 0);
             return true;
         }
@@ -66,7 +68,7 @@
             return true;
         }
         if (ext === SBI_EXT_SRST && fid === 0) {
-            if (arg0 > 1 || arg1 > 2) this._ret(SBI_ERR_INVALID_PARAM, 0);
+            if (arg0 > 2 || arg1 > 1) this._ret(SBI_ERR_INVALID_PARAM, 0);
             else {
                 this.shutdown = true;
                 this.shutdownReason = arg1;
