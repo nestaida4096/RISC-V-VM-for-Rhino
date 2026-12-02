@@ -169,6 +169,7 @@
             if (this._checkInterrupt()) {
                 this.steps++;
                 this.csrs.cycle++;
+                this.csrs.time++;
                 if (this.platform) this.platform.tick(1);
                 return true;
             }
@@ -180,6 +181,7 @@
                 if (fetchError && fetchError.rv32PageFault) {
                     this.steps++;
                     this.csrs.cycle++;
+                    this.csrs.time++;
                     if (this.platform) this.platform.tick(1);
                     return true;
                 }
@@ -268,6 +270,9 @@
                 this.pc = next;
                 this.steps++;
                 this.csrs.instret++;
+                this.csrs.cycle++;
+                this.csrs.time++;
+                if (this.platform) this.platform.tick(1);
                 return true;
             }
 
@@ -326,6 +331,9 @@
                 this.pc = next;
                 this.steps++;
                 this.csrs.instret++;
+                this.csrs.cycle++;
+                this.csrs.time++;
+                if (this.platform) this.platform.tick(1);
                 return !this.halted;
             }
 
