@@ -101,7 +101,7 @@
         if (this.halted) return false;
 
         var pc = this.pc >>> 0;
-        var ins = this.load32(pc) >>> 0;
+        var ins = (this.fetch32 ? this.fetch32(pc) : this.load32(pc)) >>> 0;
         var opcode = ins & 127;
         var rd = (ins >>> 7) & 31;
         var funct3 = (ins >>> 12) & 7;
