@@ -227,6 +227,50 @@
         for (i = 0; i < bytes.length; i++) this.vm.store8(u32(address + i), bytes[i]);
         return u32(address + bytes.length);
     };
+    Platform.prototype.loadELF32 = function (bytes, loadBias) {
+        function u16(o) { return (bytes[o] | (bytes[o + 1] << 8)) >>> 0; }
+        function u32le(o) {
+            return (bytes[o] | (bytes[o + 1] << 8) |
+                (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0;
+        }
+        if (!bytes || bytes.length < 52 || bytes[0] !== 0x7f ||
+            bytes[1] !== 0x45 || bytes[2] !== 0x4c || bytes[3] !== 0x46 ||
+            bytes[4] !== 1 || bytes[5] !== 1) {
+            throw new Error("Expected a little-endian ELF32 image");
+        }
+        if (u16(18) !== 243) throw new Error("ELF machine is not RISC-V");
+        if (u16(16) !== 2) throw new Error("Only fixed-address ELF32 executables are supported");
+        var entry = (u32le(24) + (loadBias || 0)) >>> 0;
+        var phoff = u32le(28);
+        var phentsize = u16(42);
+        var phnum = u16(44);
+        var loaded = [];
+        var i, p, type, offset, vaddr, paddr, filesz, memsz, target, j;
+        if (phentsize < 32 || phoff + phentsize * phnum > bytes.length) {
+            throw new Error("ELF program header table is invalid");
+        }
+        for (i = 0; i < phnum; i++) {
+            p = phoff + i * phentsize;
+            type = u32le(p);
+            if (type !== 1) continue;
+            offset = u32le(p + 4);
+            vaddr = u32le(p + 8);
+            paddr = u32le(p + 12);
+            filesz = u32le(p + 16);
+            memsz = u32le(p + 20);
+            target = ((paddr || vaddr) + (loadBias || 0)) >>> 0;
+            if (filesz > memsz || offset + filesz > bytes.length ||
+                target < this.vm.ramBase || target + memsz > this.vm.ramBase + this.vm.ramSize) {
+                throw new Error("ELF PT_LOAD segment is outside the input or guest RAM");
+            }
+            for (j = 0; j < filesz; j++) this.vm.store8((target + j) >>> 0, bytes[offset + j]);
+            for (j = filesz; j < memsz; j++) this.vm.store8((target + j) >>> 0, 0);
+            loaded.push({ address: target, fileSize: filesz, memorySize: memsz });
+        }
+        if (!loaded.length) throw new Error("ELF contains no PT_LOAD segments");
+        return { entry: entry, segments: loaded };
+    };
+
     Platform.prototype.loadWords = function (address, words) {
         var i;
         for (i = 0; i < words.length; i++) this.vm.store32(u32(address + i * 4), words[i]);
