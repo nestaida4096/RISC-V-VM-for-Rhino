@@ -30,6 +30,7 @@
         this.plicClaimed = [0, 0];
         this.uart = [0, 0, 0, 0, 0, 0, 0, 0];
         this.uartInput = [];
+        this.uartHostInput = [];
         this.uartFCR = 0;
         this.uartLineStatusErrors = 0;
         this.uartTxInterruptPending = false;
@@ -246,15 +247,20 @@
         this._refreshInterrupts();
     };
     Platform.prototype.pushUartInput = function (text) {
-        var i, capacity = (this.uartFCR & 1) ? 16 : 1;
+        var i;
         for (i = 0; i < text.length; i++) {
-            if (this.uartInput.length < capacity) this.uartInput.push(text.charCodeAt(i) & 255);
-            else this.uartLineStatusErrors |= 2;
+            this.uartHostInput.push(text.charCodeAt(i) & 255);
         }
         this._refreshInterrupts();
     };
     Platform.prototype.tick = function (instructions) {
         this.mtime += (instructions === undefined ? this.instructionsPerTick : instructions);
+        if (this.uartHostInput.length) {
+            var receiveCapacity = (this.uartFCR & 1) ? 16 : 1;
+            if (this.uartInput.length < receiveCapacity) {
+                this.uartInput.push(this.uartHostInput.shift());
+            }
+        }
         if (this.uartTxBusyTicks > 0) {
             this.uartTxBusyTicks--;
             if (this.uartTxBusyTicks === 0 && (this.uart[1] & 2)) {
