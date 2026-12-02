@@ -10,6 +10,8 @@
     var SBI_EXT_BASE = 0x10;
     var SBI_EXT_TIME = 0x54494d45;
     var SBI_EXT_SRST = 0x53525354;
+    var SBI_EXT_IPI = 0x735049;
+    var SBI_EXT_RFENCE = 0x52464e43;
     var SBI_SUCCESS = 0;
     var SBI_ERR_NOT_SUPPORTED = -2;
     var SBI_ERR_INVALID_PARAM = -3;
@@ -50,7 +52,8 @@
             else if (fid === 2) this._ret(SBI_SUCCESS, 1);
             else if (fid === 3) {
                 var probed = arg0 === SBI_EXT_BASE || arg0 === SBI_EXT_TIME ||
-                    arg0 === SBI_EXT_SRST;
+                    arg0 === SBI_EXT_SRST || arg0 === SBI_EXT_IPI ||
+                    arg0 === SBI_EXT_RFENCE;
                 this._ret(SBI_SUCCESS, probed ? 1 : 0);
             }
             else if (fid === 4 || fid === 5 || fid === 6) this._ret(SBI_SUCCESS, 0);
@@ -63,6 +66,22 @@
                 this.platform.setSupervisorTimer(arg0, arg1);
                 this._ret(SBI_SUCCESS, 0);
             }
+            return true;
+        }
+        if (ext === SBI_EXT_IPI && fid === 0) {
+            if (arg1 === 0 && (arg0 & 1)) {
+                vm.csrs.mip |= (1 << 1);
+                vm.pendingInterrupts |= (1 << 1);
+            }
+            this._ret(SBI_SUCCESS, 0);
+            return true;
+        }
+        if (ext === SBI_EXT_RFENCE && fid >= 0 && fid <= 2) {
+            if (arg1 === 0 && (arg0 & 1)) {
+                if (vm.flushTLB) vm.flushTLB();
+                else vm.tlb = {};
+            }
+            this._ret(SBI_SUCCESS, 0);
             return true;
         }
         if (ext === SBI_EXT_SRST && fid === 0) {
@@ -87,6 +106,8 @@
         Firmware: SBIFirmware,
         EXT_BASE: SBI_EXT_BASE,
         EXT_TIME: SBI_EXT_TIME,
-        EXT_SRST: SBI_EXT_SRST
+        EXT_SRST: SBI_EXT_SRST,
+        EXT_IPI: SBI_EXT_IPI,
+        EXT_RFENCE: SBI_EXT_RFENCE
     };
 }(this));
