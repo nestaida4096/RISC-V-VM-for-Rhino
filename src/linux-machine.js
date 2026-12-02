@@ -92,7 +92,9 @@
                 clintBase: platform.clintBase,
                 plicBase: platform.plicBase,
                 clockHz: platform.clockHz,
-                bootargs: bootOptions.bootargs || "console=ttyS0 earlycon=sbi rdinit=/init",
+                bootargs: bootOptions.bootargs ||
+                    (initrdLength ? "console=ttyS0 earlycon=sbi rdinit=/init" :
+                        "console=ttyS0 earlycon=sbi"),
                 initrdStart: initrdStart || undefined,
                 initrdEnd: initrdEnd || undefined,
                 isa: bootOptions.isa || "rv32ima_zicsr_zifencei"
