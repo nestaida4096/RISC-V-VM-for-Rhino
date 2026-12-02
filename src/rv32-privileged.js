@@ -391,6 +391,14 @@
                     if (this.platform) this.platform.tick(1);
                     return true;
                 }
+                if (executionError && /^(Illegal|Unsupported opcode)/.test(executionError.message || "")) {
+                    this._takeTrap(2, ins, false);
+                    this.steps++;
+                    this.csrs.cycle++;
+                    this.csrs.time++;
+                    if (this.platform) this.platform.tick(1);
+                    return true;
+                }
                 throw executionError;
             }
             if (result) this.csrs.instret++;
