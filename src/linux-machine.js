@@ -97,9 +97,14 @@
                         "console=ttyS0 earlycon=sbi"),
                 initrdStart: initrdStart || undefined,
                 initrdEnd: initrdEnd || undefined,
-                isa: bootOptions.isa || "rv32ima_zicsr_zifencei"
+                isa: bootOptions.isa || "rv32ima_zicsr_zifencei_zicntr"
             };
-            var dtb = root.RV32FDT.writeLinuxDTB(vm, dtbAddress, dtbOptions);
+            var dtbBytes = root.RV32FDT.createLinuxDTB(dtbOptions);
+            if (dtbBytes.length > 0x10000) {
+                throw new Error("Generated DTB exceeds the reserved 64 KiB area");
+            }
+            platform.loadBytes(dtbAddress, dtbBytes);
+            var dtb = { address: dtbAddress, size: dtbBytes.length };
             platform.bootLinux(kernelAddress, dtbAddress, initrdStart, initrdEnd);
             return {
                 kernelAddress: kernelAddress,
