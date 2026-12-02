@@ -97,7 +97,7 @@
                         "console=ttyS0 earlycon=sbi"),
                 initrdStart: initrdStart || undefined,
                 initrdEnd: initrdEnd || undefined,
-                isa: bootOptions.isa || "rv32ima_zicsr_zifencei_zicntr"
+                isa: bootOptions.isa || "rv32ima_zicntr_zicsr_zifencei"
             };
             var dtbBytes = root.RV32FDT.createLinuxDTB(dtbOptions);
             if (dtbBytes.length > 0x10000) {
