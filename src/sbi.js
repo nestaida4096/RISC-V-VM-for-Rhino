@@ -37,6 +37,13 @@
         var arg1 = vm.regs[11] >>> 0;
         var arg2 = vm.regs[12] >>> 0;
 
+        if (ext === 0x00) { // Legacy SBI set_timer
+            if (this.platform) {
+                this.platform.setSupervisorTimer(arg0, arg1);
+                this._ret(0, 0);
+            } else this._ret(SBI_ERR_NOT_SUPPORTED, 0);
+            return true;
+        }
         if (ext === 0x01) { // Legacy SBI console putchar
             if (this.platform) this.platform._uartWrite(0, arg0 & 255);
             this._ret(0, 0);
@@ -44,6 +51,18 @@
         }
         if (ext === 0x02) { // Legacy console getchar
             this._ret(this.consoleInput.length ? this.consoleInput.shift() : -1, 0);
+            return true;
+        }
+        if (ext === 0x03) { // Legacy SBI clear_ipi
+            vm.csrs.mip &= ~(1 << 1);
+            this._ret(0, 0);
+            return true;
+        }
+        if (ext === 0x08) { // Legacy SBI shutdown
+            this.shutdown = true;
+            this.shutdownReason = 0;
+            vm.halted = true;
+            this._ret(0, 0);
             return true;
         }
         if (ext === SBI_EXT_BASE) {
