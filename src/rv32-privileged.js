@@ -85,6 +85,22 @@
         var oldStep = vm.step;
         var oldRun = vm.run;
 
+        vm._isCSRImplemented = function (csr) {
+            return csr === 0x100 || csr === 0x104 || csr === 0x105 ||
+                csr === 0x106 || csr === 0x10a ||
+                csr === 0x140 || csr === 0x141 || csr === 0x142 ||
+                csr === 0x143 || csr === 0x144 || csr === 0x180 ||
+                csr === 0x300 || csr === 0x301 || csr === 0x302 ||
+                csr === 0x303 || csr === 0x304 || csr === 0x305 ||
+                csr === 0x306 || csr === 0x30a || csr === 0x320 ||
+                csr === 0x340 || csr === 0x341 || csr === 0x342 ||
+                csr === 0x343 || csr === 0x344 ||
+                csr === 0xb00 || csr === 0xb02 ||
+                csr === 0xb80 || csr === 0xb82 ||
+                (csr >= 0xc00 && csr <= 0xc02) ||
+                (csr >= 0xc80 && csr <= 0xc82) ||
+                (csr >= 0xf11 && csr <= 0xf15);
+        };
         vm._readCSR = function (csr) {
             var s = this.csrs;
             if (csr === 0x100) return s.mstatus & 0x800de122; // sstatus view
@@ -413,7 +429,8 @@
                         !(this.csrs.mcounteren & (1 << counterBit));
                     if (this.privilege === 0 && counterCsr &&
                         !(this.csrs.scounteren & (1 << counterBit))) counterDenied = true;
-                    if (!validCsrOp || ((csr >>> 8) & 3) > this.privilege ||
+                    if (!validCsrOp || !this._isCSRImplemented(csr) ||
+                        ((csr >>> 8) & 3) > this.privilege ||
                         counterDenied ||
                         (this.privilege === 1 && csr === 0x180 &&
                             (this.csrs.mstatus & (1 << 20))) ||
