@@ -77,9 +77,21 @@
         vm.load8 = function (a) { return oldLoad8.call(vm, translate(a, "load")); };
         vm.load16 = function (a) { return oldLoad16.call(vm, translate(a, "load")); };
         vm.load32 = function (a) { return oldLoad32.call(vm, translate(a, "load")); };
-        vm.store8 = function (a, v) { return oldStore8.call(vm, translate(a, "store"), v); };
-        vm.store16 = function (a, v) { return oldStore16.call(vm, translate(a, "store"), v); };
-        vm.store32 = function (a, v) { return oldStore32.call(vm, translate(a, "store"), v); };
+        vm.store8 = function (a, v) {
+            var pa = translate(a, "store");
+            if (vm.reservation !== undefined && vm.reservation === pa) vm.reservation = -1;
+            return oldStore8.call(vm, pa, v);
+        };
+        vm.store16 = function (a, v) {
+            var pa = translate(a, "store");
+            if (vm.reservation !== undefined && vm.reservation >= pa && vm.reservation < pa + 2) vm.reservation = -1;
+            return oldStore16.call(vm, pa, v);
+        };
+        vm.store32 = function (a, v) {
+            var pa = translate(a, "store");
+            if (vm.reservation !== undefined && vm.reservation >= pa && vm.reservation < pa + 4) vm.reservation = -1;
+            return oldStore32.call(vm, pa, v);
+        };
         vm.translateAddress = translate;
         vm.flushTLB = function () { vm.tlb = {}; };
         return vm;
