@@ -22,10 +22,16 @@
         }
         function translate(va, access) {
             va >>>= 0;
-            if (vm.privilege === 3 || !vm.csrs || !(vm.csrs.satp & 0x80000000)) return va;
+            if (!vm.csrs || !(vm.csrs.satp & 0x80000000)) return va;
+            var effectivePrivilege = vm.privilege;
+            if (access !== "fetch" && vm.privilege === 3 &&
+                (vm.csrs.mstatus & (1 << 17))) {
+                effectivePrivilege = (vm.csrs.mstatus >>> 11) & 3;
+            }
+            if (effectivePrivilege === 3) return va;
             var vpn = va >>> 12;
             var permissionMode = (vm.csrs.mstatus >>> 18) & 3;
-            var key = vpn + ":" + access + ":" + vm.privilege + ":" + permissionMode;
+            var key = vpn + ":" + access + ":" + effectivePrivilege + ":" + permissionMode;
             var cached = vm.tlb[key];
             if (cached !== undefined) return (cached | (va & 4095)) >>> 0;
             var satp = vm.csrs.satp >>> 0;
@@ -55,8 +61,8 @@
                 (access === "load" ? (readable || ((vm.csrs.mstatus & (1 << 19)) && executable)) :
                     (writable && readable));
             if (!validAccess) return pageFault(access, va);
-            if (vm.privilege === 0 && !user) return pageFault(access, va);
-            if (vm.privilege === 1 && user &&
+            if (effectivePrivilege === 0 && !user) return pageFault(access, va);
+            if (effectivePrivilege === 1 && user &&
                 (access === "fetch" || !(vm.csrs.mstatus & (1 << 18)))) return pageFault(access, va);
             if (level === 1) {
                 if (ppn & 1023) return pageFault(access, va);
