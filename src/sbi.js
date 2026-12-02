@@ -95,7 +95,7 @@
             return true;
         }
         if (ext === SBI_EXT_RFENCE && fid >= 0 && fid <= 2) {
-            if (arg1 === 0 && (arg0 & 1)) {
+            if (arg1 === 0 && (arg0 & 1) && (fid === 1 || fid === 2)) {
                 if (vm.flushTLB) vm.flushTLB();
                 else vm.tlb = {};
             }
