@@ -259,8 +259,12 @@
                 var amoFunct5 = (ins >>> 27) & 31;
                 var atomicAddress = a >>> 0;
                 var atomicPhysical, prior, replacement;
+                var validAmo = amoFunct5 === 0 || amoFunct5 === 1 ||
+                    amoFunct5 === 2 || amoFunct5 === 3 || amoFunct5 === 4 ||
+                    amoFunct5 === 8 || amoFunct5 === 12 || amoFunct5 === 16 ||
+                    amoFunct5 === 20 || amoFunct5 === 24 || amoFunct5 === 28;
                 try {
-                    if (f3 !== 2 || (amoFunct5 === 2 && rs2 !== 0)) {
+                    if (f3 !== 2 || !validAmo || (amoFunct5 === 2 && rs2 !== 0)) {
                         this._takeTrap(2, ins, false);
                         this.steps++;
                         this.csrs.cycle++;
@@ -300,14 +304,6 @@
                             else if (amoFunct5 === 20) replacement = prior > b ? prior : b;
                             else if (amoFunct5 === 24) replacement = (prior >>> 0) < (b >>> 0) ? prior : b;
                             else if (amoFunct5 === 28) replacement = (prior >>> 0) > (b >>> 0) ? prior : b;
-                            else {
-                                this._takeTrap(2, ins, false);
-                                this.steps++;
-                                this.csrs.cycle++;
-                                this.csrs.time++;
-                                if (this.platform) this.platform.tick(1);
-                                return true;
-                            }
                             this.store32(atomicAddress, replacement);
                             this._write(rd, prior);
                             this.reservation = -1;
