@@ -36,6 +36,10 @@
             if (cached !== undefined) return (cached | (va & 4095)) >>> 0;
             var satp = vm.csrs.satp >>> 0;
             var rootPpn = satp & 0x003fffff;
+            if (rootPpn > 0x000fffff) {
+                return markAccessFault(new Error("Sv32 root page table exceeds 32-bit physical bus"),
+                    access === "fetch" ? 1 : (access === "load" ? 5 : 7), va);
+            }
             var rootPteAddress = ((rootPpn << 12) + (((va >>> 22) & 1023) * 4)) >>> 0;
             var pteAddress = rootPteAddress;
             var pte;
@@ -85,6 +89,10 @@
                     return markAccessFault(updateError, access === "fetch" ? 1 :
                         (access === "load" ? 5 : 7), va);
                 }
+            }
+            if (ppn > 0x000fffff) {
+                return markAccessFault(new Error("Sv32 translation exceeds 32-bit physical bus"),
+                    access === "fetch" ? 1 : (access === "load" ? 5 : 7), va);
             }
             var physicalPage = ((ppn << 12) >>> 0);
             vm.tlb[key] = physicalPage;
