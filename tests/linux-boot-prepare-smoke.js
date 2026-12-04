@@ -28,12 +28,12 @@ var kernel = [0x13, 0x00, 0x00, 0x00];
 var initrd = [0x1f, 0x8b, 0x08, 0x00];
 var boot = machine.prepare(kernel, initrd);
 
-assertEqual(machine.vm.load8(0x80200000), 0x13, "kernel first byte loaded");
+assertEqual(machine.vm.load8(0x80400000), 0x13, "kernel first byte loaded");
 assertEqual(machine.vm.load8(0x80200003), 0x00, "kernel last byte loaded");
 assertEqual(machine.vm.load8(0x84000000), 0x1f, "initrd first byte loaded");
 assertEqual(machine.vm.load8(0x84000003), 0x00, "initrd last byte loaded");
-assertEqual(boot.entry, 0x80200000, "kernel entry");
-assertEqual(machine.vm.pc, 0x80200000, "program counter handoff");
+assertEqual(boot.entry, 0x80400000, "kernel entry");
+assertEqual(machine.vm.pc, 0x80400000, "program counter handoff");
 assertEqual(machine.vm.privilege, 1, "supervisor privilege handoff");
 assertEqual(machine.vm.regs[10], 0, "a0 hart ID");
 assertEqual(machine.vm.regs[11], boot.dtbAddress, "a1 DTB pointer");
