@@ -96,6 +96,57 @@ The default layout is:
 RAM is allocated in 4 KiB pages on demand, so constructing a 128 MiB address
 space does not eagerly allocate 128 MiB of JavaScript array entries.
 
+
+## Load and start a Linux guest
+
+After building the matching RV32 Linux artifacts, the Rhino host launcher can
+read the binary files and pass them to the machine. The filesystem bridge is
+kept in the host-side script; the emulator modules remain JavaScript.
+
+First verify the image placement and S-mode handoff using synthetic data:
+
+Windows:
+
+```bat
+tools\\run-rhino.bat tests\\linux-boot-prepare-smoke.js
+```
+
+Linux:
+
+```sh
+bash tools/run-rhino.sh tests/linux-boot-prepare-smoke.js
+```
+
+To load the actual build output and execute a bounded number of guest
+instructions (default: 100,000):
+
+Windows:
+
+```bat
+tools\\run-rhino.bat tools\\boot-linux.js
+```
+
+Linux:
+
+```sh
+bash tools/run-rhino.sh tools/boot-linux.js
+```
+
+Optional arguments override the kernel path, initramfs path, and instruction
+budget, in that order:
+
+```bat
+tools\\run-rhino.bat tools\\boot-linux.js dist\\rv32-linux\\Image dist\\rv32-linux\\initramfs.cpio.gz 1000000
+```
+
+The launcher reports the loaded ranges, DTB address, initial S-mode handoff
+registers, serial output, and final VM status. The instruction budget is a
+limit, not a boot-success criterion. Linux is only confirmed to have booted
+when its serial output demonstrates successful kernel initialization and
+userspace startup (for example, the init process reaches its shell or
+configured /init output). A bounded run that ends without this evidence is
+inconclusive and may simply need more instructions or further VM/device fixes.
+
 ## Current architecture coverage
 
 - RV32I integer, branch, jump, load/store and fence instructions
