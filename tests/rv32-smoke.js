@@ -89,6 +89,8 @@ assertEqual(privileged._readCSR(0x142),12,"SCAUSE reads named CSR state");
 privileged._writeCSR(0x143,0x80400088);
 assertU32Equal(privileged.csrs.stval,0x80400088,"STVAL writes named CSR state");
 assertU32Equal(privileged._readCSR(0x143),0x80400088,"STVAL reads named CSR state");
+// Delegate instruction page faults explicitly before testing the S-mode vector.
+privileged._writeCSR(0x302, 1 << 12);
 privileged.pc = 0x80400088;
 privileged._takeTrap(12,0x80400088,false);
 assertU32Equal(privileged.pc,0x804010a8,"delegated instruction page fault uses STVEC");
