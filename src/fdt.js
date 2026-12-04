@@ -197,10 +197,10 @@
         b.string("device_type", "cpu");
         b.string("compatible", "riscv");
         b.string("status", "okay");
-        b.string("riscv,isa", options.isa || "rv32ima_zicntr_zicsr_zifencei");
+        b.string("riscv,isa", options.isa || "rv32imac_zicntr_zicsr_zifencei");
         b.string("riscv,isa-base", "rv32i");
         b.stringList("riscv,isa-extensions", [
-            "i", "m", "a", "zicntr", "zicsr", "zifencei"
+            "i", "m", "a", "c", "zicntr", "zicsr", "zifencei"
         ]);
         b.string("mmu-type", "riscv,sv32");
         b.beginNode("interrupt-controller");
