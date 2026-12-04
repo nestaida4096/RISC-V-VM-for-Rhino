@@ -16,8 +16,9 @@ Load these scripts in the listed order from the Rhino host:
 6. `src/sbi.js`
 7. `src/linux-machine.js`
 
-The code uses ES5 syntax and does not require Node.js, Java interop, CommonJS,
-or third-party libraries.
+The emulator modules use ES5 syntax and do not require Node.js, Java interop,
+CommonJS, or third-party libraries. The optional Rhino host launcher uses
+Java interop only to read the guest binary files from the host filesystem.
 
 ## Build a matching Linux image
 
