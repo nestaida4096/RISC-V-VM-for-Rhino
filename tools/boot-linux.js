@@ -82,6 +82,6 @@
     print("mtime=" + result.mtime);
     if (result.shutdown) print("shutdownReason=" + result.shutdownReason);
     if (!result.halted && result.steps >= maxSteps) {
-        print("INFO: instruction budget exhausted; the guest can be resumed with machine.run() in an embedding host.");
+        print("INFO: instruction budget exhausted; this is not by itself a Linux boot failure or success.");
     }
 }());
