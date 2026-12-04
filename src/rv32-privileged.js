@@ -51,7 +51,7 @@
         vm.privilege = 3; // M-mode
         vm.csrs = {};
         vm.csrs.mstatus = 0;
-        vm.csrs.misa = 0x40001101; // RV32, IMA; C is not advertised
+        vm.csrs.misa = 0x40001105; // RV32, IMA + C
         vm.csrs.medeleg = 0x0000b1ff;
         vm.csrs.mideleg = (1 << 1) | (1 << 5) | (1 << 9);
         vm.csrs.mie = 0;
@@ -143,7 +143,7 @@
                 s[csr] = (value & ~3) | ((value & 3) === 1 ? 1 : 0);
                 return;
             }
-            if (csr === 0x341 || csr === 0x141) { s[csr] = value & ~3; return; }
+            if (csr === 0x341 || csr === 0x141) { s[csr] = value & ~1; return; }
             if (csr === 0x344) {
                 s.mip = (s.mip & ~(1 << 1)) | (value & (1 << 1));
                 return;
@@ -159,7 +159,7 @@
                 (interrupt ? ((s.mideleg >>> cause) & 1) : ((s.medeleg >>> cause) & 1));
             var status = s.mstatus;
             if (delegated) {
-                s.sepc = this.pc & 0xfffffffc;
+                s.sepc = this.pc & 0xfffffffe;
                 s.scause = ((interrupt ? 0x80000000 : 0) | cause) | 0;
                 s.stval = value | 0;
                 s.mstatus = (status & ~(1 << 8)) | ((this.privilege & 1) << 8);
@@ -218,7 +218,7 @@
             var pc = this.pc >>> 0;
             var ins;
             try {
-                ins = (this.fetch32 ? this.fetch32(pc) : this.load32(pc)) >>> 0;
+                ins = this._fetchInstruction();
             } catch (fetchError) {
                 if (fetchError && fetchError.rv32PageFault) {
                     this.steps++;
@@ -253,7 +253,8 @@
             var f7 = ins >>> 25;
             var a = this.regs[rs1] | 0;
             var b = this.regs[rs2] | 0;
-            var next = (pc + 4) >>> 0;
+            var instructionLength = this._currentInstructionLength || 4;
+            var next = (pc + instructionLength) >>> 0;
             var value, csr, old, source, operation;
 
             if (opcode === 0x2f) { // A extension, single-hart atomic word operations
@@ -486,10 +487,12 @@
 
             var result;
             this._prefetchedInstruction = ins;
+            this._prefetchedInstructionLength = instructionLength;
             try {
                 result = oldStep.call(this);
             } catch (executionError) {
                 this._prefetchedInstruction = undefined;
+                this._prefetchedInstructionLength = undefined;
                 if (executionError && executionError.rv32PageFault) {
                     this.steps++;
                     this.csrs.cycle++;
