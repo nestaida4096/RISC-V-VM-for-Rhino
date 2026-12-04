@@ -107,7 +107,8 @@ var invalidNonLeafAddress = 0x40400000;
 amoVm.store32(rootPageTable + 256 * 4,
     (((secondPageTable >>> 12) << 10) | 1) >>> 0);
 amoVm.store32(secondPageTable,
-    (((readOnlyPhysicalPage >>> 12) << 10) | 0x43) >>> 0); // V/R/A, no W
+    (((readOnlyPhysicalPage >>> 12) << 10) | 0x4b) >>> 0); // V/R/X/A, no W
+amoVm.store32(readOnlyPhysicalPage, 0x007322af); // AMOADD.W x5,x7,(x6)
 // A non-leaf PTE with the reserved A bit set must be rejected.
 amoVm.store32(rootPageTable + 257 * 4,
     (((secondPageTable >>> 12) << 10) | 0x41) >>> 0); // V + reserved A
@@ -125,6 +126,15 @@ assertEqual(amoFault, true, "Sv32 AMO rejects read-only mapping");
 assertEqual(amoVm.csrs.scause, 15, "Sv32 AMO permission failure is Store Page Fault");
 assertU32Equal(amoVm.csrs.stval, amoVirtualAddress,
     "Sv32 AMO Store Page Fault records virtual address");
+// Verify the privileged decoder requests AMO permissions before the memory operation.
+amoVm.pc = amoVirtualAddress;
+amoVm.regs[6] = amoVirtualAddress;
+amoVm.regs[7] = 1;
+amoVm.step();
+assertEqual(amoVm.csrs.scause, 15,
+    "AMO instruction reports Store Page Fault on read-only page");
+assertU32Equal(amoVm.csrs.stval, amoVirtualAddress,
+    "AMO instruction records faulting virtual address");
 var nonLeafFault = false;
 try {
     amoVm.translateAddress(invalidNonLeafAddress, "load");
