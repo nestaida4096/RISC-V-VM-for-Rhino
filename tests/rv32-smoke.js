@@ -94,7 +94,7 @@ assertU32Equal(privileged.csrs.sepc,0x80400088,"delegated instruction page fault
 assertEqual(privileged.csrs.scause,12,"delegated instruction page fault records SCAUSE");
 assertU32Equal(privileged.csrs.stval,0x80400088,"delegated instruction page fault records STVAL");
 
-// AMO permission failures must be reported as Store/AMO Page Faults.
+// AMO and invalid PTE permission failures must use architectural page-fault causes.
 load("src/sv32.js");
 var amoVm = new RV32VM({ramSize: 65536});
 RV32Privileged.install(amoVm);
@@ -103,26 +103,12 @@ var rootPageTable = amoVm.ramBase + 0x1000;
 var secondPageTable = amoVm.ramBase + 0x2000;
 var readOnlyPhysicalPage = amoVm.ramBase + 0x3000;
 var amoVirtualAddress = 0x40000000;
+var invalidNonLeafAddress = 0x40400000;
 amoVm.store32(rootPageTable + 256 * 4,
     (((secondPageTable >>> 12) << 10) | 1) >>> 0);
 amoVm.store32(secondPageTable,
     (((readOnlyPhysicalPage >>> 12) << 10) | 0x43) >>> 0); // V/R/A, no W
-amoVm.csrs.satp = (0x80000000 | (rootPageTable >>> 12)) | 0;
-amoVm.privilege = 1;
-assertU32Equal(amoVm.translateAddress(amoVirtualAddress, "load"),
-    readOnlyPhysicalPage, "Sv32 read-only mapping permits load");
-var amoFault = false;
-try {
-    amoVm.translateAddress(amoVirtualAddress, "amo");
-} catch (error) {
-    amoFault = !!error.rv32PageFault;
-}
-assertEqual(amoFault, true, "Sv32 AMO rejects read-only mapping");
-assertEqual(amoVm.csrs.scause, 15, "Sv32 AMO permission failure is Store Page Fault");
-assertU32Equal(amoVm.csrs.stval, amoVirtualAddress,
-    "Sv32 AMO Store Page Fault records virtual address");
-
-// Prepare an invalid non-leaf entry before enabling address translation.
+// A non-leaf PTE with the reserved A bit set must be rejected.
 amoVm.store32(rootPageTable + 257 * 4,
     (((secondPageTable >>> 12) << 10) | 0x41) >>> 0); // V + reserved A
 amoVm.csrs.satp = (0x80000000 | (rootPageTable >>> 12)) | 0;
@@ -139,9 +125,6 @@ assertEqual(amoFault, true, "Sv32 AMO rejects read-only mapping");
 assertEqual(amoVm.csrs.scause, 15, "Sv32 AMO permission failure is Store Page Fault");
 assertU32Equal(amoVm.csrs.stval, amoVirtualAddress,
     "Sv32 AMO Store Page Fault records virtual address");
-
-// A non-leaf PTE with the reserved A bit set must be rejected.
-var invalidNonLeafAddress = 0x40400000;
 var nonLeafFault = false;
 try {
     amoVm.translateAddress(invalidNonLeafAddress, "load");
@@ -149,6 +132,7 @@ try {
     nonLeafFault = !!error.rv32PageFault;
 }
 assertEqual(nonLeafFault, true, "Sv32 rejects reserved non-leaf PTE flags");
+assertEqual(amoVm.csrs.scause, 13, "Invalid non-leaf PTE raises Load Page Fault");
 
 // The generated DTB must advertise the same RV32IMAC ISA as the CPU model.
 load("src/fdt.js");
