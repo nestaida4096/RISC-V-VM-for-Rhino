@@ -32,7 +32,7 @@
             vm: vm,
             platform: platform,
             sbi: sbi,
-            kernelAddress: options.kernelAddress === undefined ? 0x80200000 : options.kernelAddress >>> 0,
+            kernelAddress: options.kernelAddress === undefined ? 0x80400000 : options.kernelAddress >>> 0,
             initrdAddress: options.initrdAddress === undefined ? 0x84000000 : options.initrdAddress >>> 0,
             dtbAddress: options.dtbAddress === undefined ?
                 ((vm.ramBase + vm.ramSize - 0x20000) >>> 0) : options.dtbAddress >>> 0
@@ -65,8 +65,8 @@
             var initrdStart = initrdLength ? initrdAddress : 0;
 
             if (!kernelLength) throw new Error("Linux kernel image is empty");
-            if ((kernelAddress & 0x1fffff) !== 0 || kernelAddress < ramStart + 0x200000) {
-                throw new Error("RISC-V Linux Image must be placed at a 2 MiB-aligned address after the first 2 MiB of RAM");
+            if ((kernelAddress & 0x3fffff) !== 0 || kernelAddress < ramStart + 0x400000) {
+                throw new Error("RV32 Linux Image must be placed at a 4 MiB-aligned address after the first 4 MiB of RAM");
             }
             if ((dtbAddress & 7) !== 0) throw new Error("DTB address must be 8-byte aligned");
             if (initrdLength && (initrdAddress & 4095) !== 0) {
