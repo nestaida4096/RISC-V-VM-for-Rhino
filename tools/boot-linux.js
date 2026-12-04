@@ -107,6 +107,43 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     }
 
     var result = machine.run(maxSteps);
+
+    // Read page-table entries through the raw RAM backing store. These reads
+    // deliberately bypass Sv32 translation so diagnostics remain usable after
+    // a page fault redirects execution to stvec=0.
+    function rawPhysicalRead32(address) {
+        var offset = machine.vm._ramIndex(address >>> 0, 4);
+        return (machine.vm._readRamByte(offset) |
+            (machine.vm._readRamByte(offset + 1) << 8) |
+            (machine.vm._readRamByte(offset + 2) << 16) |
+            (machine.vm._readRamByte(offset + 3) << 24)) >>> 0;
+    }
+    function printPageWalk(virtualAddress) {
+        var satp = machine.vm.csrs.satp >>> 0;
+        var rootPpn = satp & 0x003fffff;
+        var vpn1 = (virtualAddress >>> 22) & 1023;
+        var vpn0 = (virtualAddress >>> 12) & 1023;
+        var rootAddress = ((rootPpn << 12) + vpn1 * 4) >>> 0;
+        var rootPte = rawPhysicalRead32(rootAddress);
+        print("===== Sv32 page-walk diagnostic =====");
+        print("VA=0x" + (virtualAddress >>> 0).toString(16) +
+            " rootPT=0x" + ((rootPpn << 12) >>> 0).toString(16) +
+            " VPN1=" + vpn1 + " VPN0=" + vpn0);
+        print("rootPTE address=0x" + rootAddress.toString(16) +
+            " value=0x" + rootPte.toString(16));
+        if ((rootPte & 1) && !(rootPte & 0x0e)) {
+            var nextPpn = rootPte >>> 10;
+            var leafAddress = (((nextPpn << 12) + vpn0 * 4) >>> 0);
+            var leafPte = rawPhysicalRead32(leafAddress);
+            print("level0PT=0x" + ((nextPpn << 12) >>> 0).toString(16) +
+                " leafPTE address=0x" + leafAddress.toString(16) +
+                " value=0x" + leafPte.toString(16));
+        } else {
+            print("root entry is invalid or a level-1 leaf");
+        }
+    }
+    printPageWalk(0x80400088);
+    printPageWalk(0x80400000);
     print("===== Linux serial output =====");
     if (serialOutput.length) print(serialOutput);
     else print("(no serial output in this instruction slice)");
