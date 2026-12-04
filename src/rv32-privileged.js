@@ -320,8 +320,10 @@
                         if (this.platform) this.platform.tick(1);
                         return true;
                     } else {
+                        var atomicAccess = amoFunct5 === 2 ? "load" :
+                            (amoFunct5 === 3 ? "store" : "amo");
                         atomicPhysical = this.translateAddress ?
-                            this.translateAddress(atomicAddress, "load") : atomicAddress;
+                            this.translateAddress(atomicAddress, atomicAccess) : atomicAddress;
                         if (amoFunct5 === 2) { // LR.W
                             prior = this.load32(atomicAddress);
                             this.reservation = atomicPhysical;
