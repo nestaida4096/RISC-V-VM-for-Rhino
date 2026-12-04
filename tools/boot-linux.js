@@ -206,6 +206,20 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     printRegister("s8 (x24)", 24);
     if (result.shutdown) print("shutdownReason=" + result.shutdownReason);
 
+    // Capture the IDR allocator's live arguments and callee-saved state when
+    // the instruction budget ends inside idr_get_free(). Register numbers
+    // follow the architectural RV32 x-register numbering.
+    print("===== IDR search registers =====");
+    var idrRegisterIndex;
+    for (idrRegisterIndex = 10; idrRegisterIndex <= 17; idrRegisterIndex++) {
+        printRegister("x" + idrRegisterIndex + " (a" + (idrRegisterIndex - 10) + ")", idrRegisterIndex);
+    }
+    printRegister("s2 (x18)", 18);
+    printRegister("s6 (x22)", 22);
+    printRegister("s8 (x24)", 24);
+    printRegister("s10 (x26)", 26);
+    printRegister("s11 (x27)", 27);
+
     // CSR diagnostics help identify traps that redirect execution away from
     // the Linux Image entry point (for example, an exception to stvec=0).
     var csrs = machine.vm.csrs || {};
