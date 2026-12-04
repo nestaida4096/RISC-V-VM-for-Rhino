@@ -113,6 +113,18 @@ assertEqual(amoVm.csrs.scause, 15, "Sv32 AMO permission failure is Store Page Fa
 assertU32Equal(amoVm.csrs.stval, amoVirtualAddress,
     "Sv32 AMO Store Page Fault records virtual address");
 
+// A non-leaf PTE with the reserved A bit set must be rejected.
+var invalidNonLeafAddress = 0x40400000;
+amoVm.store32(rootPageTable + 257 * 4,
+    (((secondPageTable >>> 12) << 10) | 0x41) >>> 0); // V + reserved A
+var nonLeafFault = false;
+try {
+    amoVm.translateAddress(invalidNonLeafAddress, "load");
+} catch (error) {
+    nonLeafFault = !!error.rv32PageFault;
+}
+assertEqual(nonLeafFault, true, "Sv32 rejects reserved non-leaf PTE flags");
+
 // The generated DTB must advertise the same RV32IMAC ISA as the CPU model.
 load("src/fdt.js");
 function containsAscii(bytes, text) {
