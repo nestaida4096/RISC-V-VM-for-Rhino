@@ -87,7 +87,7 @@ The default layout is:
 | Region | Address |
 |---|---:|
 | RAM | `0x80000000` - `0x87ffffff` (128 MiB) |
-| Kernel entry | `0x80200000` |
+| Kernel load/entry | `0x80400000` |
 | Initrd | `0x84000000` |
 | DTB | `0x87fe0000` |
 | CLINT | `0x02000000` |
