@@ -51,6 +51,15 @@ var mr=m.run(16);
 assertEqual(mr.halted,true,"compressed stack memory EBREAK");
 assertEqual(m.regs[9],-22,"C.SWSP/C.LWSP round trip");
 assertEqual(m.load32(m.ramBase+0x100),-22,"compressed store result");
+// Exercise the architectural CSR instruction path, not only the helper methods.
+var csrInstructionVm = new RV32VM({ramSize: 4096});
+RV32Privileged.install(csrInstructionVm);
+csrInstructionVm.privilege = 3;
+csrInstructionVm.loadProgram([0x301022f3]); // CSRRS x5,misa,x0
+csrInstructionVm.step();
+assertU32Equal(csrInstructionVm.regs[5], 0x40001105,
+    "CSRRS reads MISA through the instruction decoder");
+
 // Privileged CSR aliases must access the named architectural state used by trap handling.
 load("src/rv32-privileged.js");
 var privileged = new RV32VM({ramSize:4096});
@@ -144,7 +153,7 @@ function containsAscii(bytes, text) {
 var dtb = RV32FDT.createLinuxDTB({});
 assertEqual(containsAscii(dtb, "rv32imac_zicntr_zicsr_zifencei"), true,
     "DTB ISA string advertises RV32C");
-assertEqual(containsAscii(dtb, "i\\0m\\0a\\0c\\0zicntr\\0zicsr\\0zifencei\\0"), true,
+assertEqual(containsAscii(dtb, "i\0m\0a\0c\0zicntr\0zicsr\0zifencei\0"), true,
     "DTB ISA extension list advertises C");
 print("PASS: RV32I/RV32C execution, privileged CSR/trap state, and DTB ISA");
 
