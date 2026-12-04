@@ -101,8 +101,33 @@
                 (csr >= 0xc80 && csr <= 0xc82) ||
                 (csr >= 0xf11 && csr <= 0xf15);
         };
+        var csrPropertyNames = {};
+        csrPropertyNames[0x105] = "stvec";
+        csrPropertyNames[0x106] = "scounteren";
+        csrPropertyNames[0x10a] = "senvcfg";
+        csrPropertyNames[0x140] = "sscratch";
+        csrPropertyNames[0x141] = "sepc";
+        csrPropertyNames[0x142] = "scause";
+        csrPropertyNames[0x143] = "stval";
+        csrPropertyNames[0x304] = "mie";
+        csrPropertyNames[0x305] = "mtvec";
+        csrPropertyNames[0x306] = "mcounteren";
+        csrPropertyNames[0x30a] = "menvcfg";
+        csrPropertyNames[0x320] = "mcountinhibit";
+        csrPropertyNames[0x340] = "mscratch";
+        csrPropertyNames[0x341] = "mepc";
+        csrPropertyNames[0x342] = "mcause";
+        csrPropertyNames[0x343] = "mtval";
+        csrPropertyNames[0xf11] = "mvendorid";
+        csrPropertyNames[0xf12] = "marchid";
+        csrPropertyNames[0xf13] = "mimpid";
+        csrPropertyNames[0xf14] = "mhartid";
+        csrPropertyNames[0xf15] = "mconfigptr";
+
         vm._readCSR = function (csr) {
             var s = this.csrs;
+            var property = csrPropertyNames[csr];
+            if (property && s[property] !== undefined) return s[property] | 0;
             if (csr === 0x100) return s.mstatus & 0x000c0122; // sstatus view
             if (csr === 0x104) return s.mie & s.mideleg;
             if (csr === 0x144) return (s.mip | (this.pendingInterrupts || 0)) & s.mideleg;
@@ -139,11 +164,16 @@
             if (csr === 0x301) return; // misa is read-only
             if (csr === 0x302) { s.medeleg = value & 0x0000b1ff; return; }
             if (csr === 0x303) { s.mideleg = value & ((1 << 1) | (1 << 5) | (1 << 9)); return; }
-            if (csr === 0x305 || csr === 0x105) {
-                s[csr] = (value & ~3) | ((value & 3) === 1 ? 1 : 0);
+            if (csr === 0x305) {
+                s.mtvec = (value & ~3) | ((value & 3) === 1 ? 1 : 0);
                 return;
             }
-            if (csr === 0x341 || csr === 0x141) { s[csr] = value & ~1; return; }
+            if (csr === 0x105) {
+                s.stvec = (value & ~3) | ((value & 3) === 1 ? 1 : 0);
+                return;
+            }
+            if (csr === 0x341) { s.mepc = value & ~1; return; }
+            if (csr === 0x141) { s.sepc = value & ~1; return; }
             if (csr === 0x344) {
                 s.mip = (s.mip & ~(1 << 1)) | (value & (1 << 1));
                 return;
@@ -151,6 +181,11 @@
             if (csr === 0xb00 || csr === 0xb02 || csr === 0xb80 || csr === 0xb82 ||
                 csr === 0xc00 || csr === 0xc01 || csr === 0xc02 ||
                 csr === 0xc80 || csr === 0xc81 || csr === 0xc82) return;
+            var property = csrPropertyNames[csr];
+            if (property) {
+                s[property] = value;
+                return;
+            }
             s[csr] = value;
         };
         vm._takeTrap = function (cause, value, interrupt) {
