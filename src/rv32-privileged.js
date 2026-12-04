@@ -517,7 +517,7 @@
                     return true;
                 }
                 if (executionError && /^(Illegal|Unsupported opcode)/.test(executionError.message || "")) {
-                    this._takeTrap(2, ins, false);
+                    this._takeTrap(2, this._currentInstructionLength === 2 ? this._currentRawInstruction : ins, false);
                     this.steps++;
                     this.csrs.cycle++;
                     this.csrs.time++;
