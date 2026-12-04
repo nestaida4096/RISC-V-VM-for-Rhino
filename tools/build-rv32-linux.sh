@@ -113,7 +113,9 @@ configure_kernel() {
         --enable DEVTMPFS \
         --enable DEVTMPFS_MOUNT \
         --enable BINFMT_ELF \
-        --enable SERIAL_EARLYCON
+        --enable SERIAL_EARLYCON \
+        --disable EFI_STUB \
+        --disable EFI
 
     make -C "$LINUX_DIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 }
@@ -201,7 +203,7 @@ Architecture: RV32IMA
 -mabi: ${ABI}
 Kernel image: Image
 Initramfs: initramfs.cpio.gz
-Kernel load address expected by VM: 0x80200000
+Kernel load address expected by VM: 0x80400000
 Initramfs load address expected by VM: 0x84000000
 INFO_EOF
 }
