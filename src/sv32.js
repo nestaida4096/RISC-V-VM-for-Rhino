@@ -31,7 +31,8 @@
             if (effectivePrivilege === 3) return va;
             var vpn = va >>> 12;
             var permissionMode = (vm.csrs.mstatus >>> 18) & 3;
-            var accessIndex = access === "fetch" ? 0 : (access === "load" ? 1 : 2);
+            var accessIndex = access === "fetch" ? 0 :
+                (access === "load" ? 1 : (access === "store" ? 2 : 3));
             var key = vpn * 64 + accessIndex * 16 +
                 effectivePrivilege * 4 + permissionMode;
             var cached = vm.tlb[key];
@@ -78,7 +79,7 @@
             var executable = (pte & 8) !== 0;
             var validAccess = access === "fetch" ? executable :
                 (access === "load" ? (readable || ((vm.csrs.mstatus & (1 << 19)) && executable)) :
-                    (writable && readable));
+                    (access === "amo" ? (readable && writable) : (writable && readable)));
             if (!validAccess) return pageFault(access, va);
             if (effectivePrivilege === 0 && !user) return pageFault(access, va);
             if (effectivePrivilege === 1 && user &&
@@ -87,9 +88,10 @@
                 if (ppn & 1023) return pageFault(access, va);
                 ppn = (ppn & ~1023) | ((va >>> 12) & 1023);
             }
-            if (!(pte & 0x40) || (access === "store" && !(pte & 0x80))) {
+            if (!(pte & 0x40) ||
+                ((access === "store" || access === "amo") && !(pte & 0x80))) {
                 pte |= 0x40;
-                if (access === "store") pte |= 0x80;
+                if (access === "store" || access === "amo") pte |= 0x80;
                 try { oldStore32.call(vm, pteAddress, pte); }
                 catch (updateError) {
                     return markAccessFault(updateError, access === "fetch" ? 1 :
