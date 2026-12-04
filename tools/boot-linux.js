@@ -99,6 +99,28 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         };
     }
 
+    // Record SBI calls at the firmware boundary. The CPU core invokes
+    // machine.sbi.handleEcall() directly for S-mode ECALL instructions.
+    var sbiCallHistory = [];
+    var originalSbiHandleEcall = machine.sbi.handleEcall;
+    machine.sbi.handleEcall = function () {
+        var vm = machine.vm;
+        var call = {
+            pc: vm.pc >>> 0,
+            mepc: vm.csrs.mepc >>> 0,
+            ext: vm.regs[17] >>> 0,
+            fid: vm.regs[16] >>> 0,
+            a0: vm.regs[10] >>> 0,
+            a1: vm.regs[11] >>> 0,
+            a2: vm.regs[12] >>> 0
+        };
+        var handled = originalSbiHandleEcall.call(this);
+        call.returnA0 = vm.regs[10] >>> 0;
+        call.returnA1 = vm.regs[11] >>> 0;
+        if (sbiCallHistory.length < 32) sbiCallHistory.push(call);
+        return handled;
+    };
+
     print("===== Kernel entry words =====");
     var wordIndex;
     for (wordIndex = 0; wordIndex < 8; wordIndex++) {
@@ -183,6 +205,22 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             print(name + "=<unavailable>");
         }
     }
+    print("===== SBI calls (first 32) =====");
+    if (!sbiCallHistory.length) print("(no SBI calls recorded)");
+    for (var sbiIndex = 0; sbiIndex < sbiCallHistory.length; sbiIndex++) {
+        var sbiCall = sbiCallHistory[sbiIndex];
+        print("#" + sbiIndex +
+            " pc=0x" + sbiCall.pc.toString(16) +
+            " mepc=0x" + sbiCall.mepc.toString(16) +
+            " ext=0x" + sbiCall.ext.toString(16) +
+            " fid=0x" + sbiCall.fid.toString(16) +
+            " a0=0x" + sbiCall.a0.toString(16) +
+            " a1=0x" + sbiCall.a1.toString(16) +
+            " a2=0x" + sbiCall.a2.toString(16) +
+            " -> a0=0x" + sbiCall.returnA0.toString(16) +
+            " a1=0x" + sbiCall.returnA1.toString(16));
+    }
+
     print("===== Trap history (first 32) =====");
     if (!trapHistory.length) print("(no traps recorded)");
     for (var trapIndex = 0; trapIndex < trapHistory.length; trapIndex++) {
