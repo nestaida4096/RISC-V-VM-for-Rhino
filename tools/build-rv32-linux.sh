@@ -20,7 +20,7 @@ JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}"
 CROSS_COMPILE="${CROSS_COMPILE:-riscv64-unknown-linux-gnu-}"
 ARCH="riscv"
 ABI="${ABI:-ilp32}"
-MARCH="${MARCH:-rv32ima_zicsr_zifencei}"
+MARCH="${MARCH:-rv32imac_zicsr_zifencei}"
 LINUX_VERSION="${LINUX_VERSION:-6.12.1}"
 BUSYBOX_VERSION="${BUSYBOX_VERSION:-1.36.1}"
 
