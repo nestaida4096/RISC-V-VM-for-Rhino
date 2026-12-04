@@ -115,11 +115,17 @@
             error.rv32FaultAddress = address >>> 0;
             throw error;
         }
-        vm.fetch32 = function (va) {
-            if (va & 3) return alignmentFault(0, va);
+        vm.fetch16 = function (va) {
+            if (va & 1) return alignmentFault(0, va);
             var pa = translate(va, "fetch");
-            try { return oldLoad32.call(vm, pa); }
+            try { return oldLoad16.call(vm, pa); }
             catch (error) { return markAccessFault(error, 1, va); }
+        };
+        vm.fetch32 = function (va) {
+            if (va & 1) return alignmentFault(0, va);
+            var low = vm.fetch16(va);
+            var high = vm.fetch16((va + 2) >>> 0);
+            return (low | (high << 16)) | 0;
         };
         vm.load8 = function (a) {
             var pa = translate(a, "load");
