@@ -36,7 +36,7 @@ assertEqual(cr.steps,4,"RV32C instruction count");
 var m = new RV32VM({ramSize:4096});
 m.regs[2] = m.ramBase + 0x100;
 m.store16(m.ramBase,0x5429);
-m.store16(m.ramBase+2,0xe022);
+m.store16(m.ramBase+2,0xc022); // C.SWSP x8,0(sp)
 m.store16(m.ramBase+4,0x4482);
 m.store16(m.ramBase+6,0x9002);
 m.pc=m.ramBase;
