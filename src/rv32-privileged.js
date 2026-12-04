@@ -102,6 +102,10 @@
                 (csr >= 0xf11 && csr <= 0xf15);
         };
         var csrPropertyNames = {};
+        csrPropertyNames[0x300] = "mstatus";
+        csrPropertyNames[0x301] = "misa";
+        csrPropertyNames[0x302] = "medeleg";
+        csrPropertyNames[0x303] = "mideleg";
         csrPropertyNames[0x105] = "stvec";
         csrPropertyNames[0x106] = "scounteren";
         csrPropertyNames[0x10a] = "senvcfg";
