@@ -56,6 +56,8 @@
             var leaf = (pte & 0x0e) !== 0;
             var level = 1;
             if (!leaf) {
+                // Sv32 non-leaf PTEs must not set U, A, or D.
+                if (pte & 0x000000d0) return pageFault(access, va);
                 if (ppn > 0x000fffff) {
                     return markAccessFault(new Error("Sv32 second-level page table exceeds 32-bit physical bus"),
                         access === "fetch" ? 1 : (access === "load" ? 5 : 7), va);
