@@ -140,8 +140,8 @@ Windows environment.
 Linux:
 
 ```sh
-./tools/run-rhino.sh
-./tools/run-rhino.sh tests/rv32-smoke.js
+bash tools/run-rhino.sh
+bash tools/run-rhino.sh tests/rv32-smoke.js
 ```
 
 Windows:
