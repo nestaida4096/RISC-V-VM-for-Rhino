@@ -85,4 +85,26 @@ assertU32Equal(privileged.csrs.sepc,0x80400088,"delegated instruction page fault
 assertEqual(privileged.csrs.scause,12,"delegated instruction page fault records SCAUSE");
 assertU32Equal(privileged.csrs.stval,0x80400088,"delegated instruction page fault records STVAL");
 
-print("PASS: RV32I/RV32C execution and privileged CSR/trap state");
+// The generated DTB must advertise the same RV32IMAC ISA as the CPU model.
+load("src/fdt.js");
+function containsAscii(bytes, text) {
+    var i, j, matched;
+    for (i = 0; i <= bytes.length - text.length; i++) {
+        matched = true;
+        for (j = 0; j < text.length; j++) {
+            if ((bytes[i + j] & 255) !== (text.charCodeAt(j) & 255)) {
+                matched = false;
+                break;
+            }
+        }
+        if (matched) return true;
+    }
+    return false;
+}
+var dtb = RV32FDT.createLinuxDTB({});
+assertEqual(containsAscii(dtb, "rv32imac_zicntr_zicsr_zifencei"), true,
+    "DTB ISA string advertises RV32C");
+assertEqual(containsAscii(dtb, "i\\0m\\0a\\0c\\0zicntr\\0zicsr\\0zifencei\\0"), true,
+    "DTB ISA extension list advertises C");
+print("PASS: RV32I/RV32C execution, privileged CSR/trap state, and DTB ISA");
+
