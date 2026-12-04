@@ -35,13 +35,13 @@ assertEqual(cr.steps,4,"RV32C instruction count");
 // C.LI x8,42; C.SWSP x8,0(sp); C.LWSP x9,0(sp); C.EBREAK
 var m = new RV32VM({ramSize:4096});
 m.regs[2] = m.ramBase + 0x100;
-m.store16(m.ramBase,0x5429);
+m.store16(m.ramBase,0x5429); // C.LI x8,-22 (signed 6-bit immediate)
 m.store16(m.ramBase+2,0xc022); // C.SWSP x8,0(sp)
 m.store16(m.ramBase+4,0x4482);
 m.store16(m.ramBase+6,0x9002);
 m.pc=m.ramBase;
 var mr=m.run(16);
 assertEqual(mr.halted,true,"compressed stack memory EBREAK");
-assertEqual(m.regs[9],42,"C.SWSP/C.LWSP round trip");
-assertEqual(m.load32(m.ramBase+0x100),42,"compressed store result");
+assertEqual(m.regs[9],-22,"C.SWSP/C.LWSP round trip");
+assertEqual(m.load32(m.ramBase+0x100),-22,"compressed store result");
 print("PASS: RV32I arithmetic, RAM load/store, UART TX, EBREAK, and RV32C immediate instructions");
