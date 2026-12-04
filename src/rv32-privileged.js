@@ -168,7 +168,7 @@
                 this.privilege = 1;
                 this.pc = ((s.stvec & ~3) + (interrupt && (s.stvec & 3) === 1 ? cause * 4 : 0)) >>> 0;
             } else {
-                s.mepc = this.pc & 0xfffffffc;
+                s.mepc = this.pc & 0xfffffffe;
                 s.mcause = ((interrupt ? 0x80000000 : 0) | cause) | 0;
                 s.mtval = value | 0;
                 s.mstatus = (status & ~(3 << 11)) | ((this.privilege & 3) << 11);
