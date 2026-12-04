@@ -131,6 +131,22 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             " VPN1=" + vpn1 + " VPN0=" + vpn0);
         print("rootPTE address=0x" + rootAddress.toString(16) +
             " value=0x" + rootPte.toString(16));
+        var nonzeroRootEntries = [];
+        var rootIndex;
+        for (rootIndex = 0; rootIndex < 1024; rootIndex++) {
+            var candidate = rawPhysicalRead32(((rootPpn << 12) + rootIndex * 4) >>> 0);
+            if (candidate !== 0) {
+                nonzeroRootEntries.push(rootIndex + ":0x" + candidate.toString(16));
+            }
+        }
+        print("nonzero root PTEs (" + nonzeroRootEntries.length + "): " +
+            (nonzeroRootEntries.length ? nonzeroRootEntries.join(", ") : "(none)"));
+        var rootBase = (rootPpn << 12) >>> 0;
+        print("root page first 16 words:");
+        for (rootIndex = 0; rootIndex < 16; rootIndex++) {
+            print("  +0x" + (rootIndex * 4).toString(16) + "=0x" +
+                rawPhysicalRead32((rootBase + rootIndex * 4) >>> 0).toString(16));
+        }
         if ((rootPte & 1) && !(rootPte & 0x0e)) {
             var nextPpn = rootPte >>> 10;
             var leafAddress = (((nextPpn << 12) + vpn0 * 4) >>> 0);
