@@ -56,6 +56,16 @@ load("src/rv32-privileged.js");
 var privileged = new RV32VM({ramSize:4096});
 RV32Privileged.install(privileged);
 privileged.privilege = 1;
+// Machine CSR reads must expose the same named state used by trap handling.
+privileged._writeCSR(0x300, 0x00000088);
+assertU32Equal(privileged._readCSR(0x300), 0x00000088, "MSTATUS reads named CSR state");
+assertU32Equal(privileged._readCSR(0x301), 0x40001105, "MISA reads implemented ISA");
+privileged._writeCSR(0x301, 0);
+assertU32Equal(privileged._readCSR(0x301), 0x40001105, "MISA remains read-only");
+privileged._writeCSR(0x302, 0x00000123);
+assertU32Equal(privileged._readCSR(0x302), 0x00000123, "MEDELEG reads named CSR state");
+privileged._writeCSR(0x303, 0x00000222);
+assertU32Equal(privileged._readCSR(0x303), 0x00000222, "MIDELEG reads named CSR state");
 privileged._writeCSR(0x105, 0x804010a8);
 assertU32Equal(privileged.csrs.stvec,0x804010a8,"STVEC writes named CSR state");
 assertU32Equal(privileged._readCSR(0x105),0x804010a8,"STVEC reads named CSR state");
