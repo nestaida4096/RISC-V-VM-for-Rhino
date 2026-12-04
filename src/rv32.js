@@ -237,6 +237,12 @@
 
     RV32VM.prototype._fetchInstruction = function () {
         var pc = this.pc >>> 0;
+        if (pc & 1) {
+            var fetchAlignmentError = new Error("Instruction address misaligned at 0x" + pc.toString(16));
+            fetchAlignmentError.rv32MisalignedFault = 0;
+            fetchAlignmentError.rv32FaultAddress = pc;
+            throw fetchAlignmentError;
+        }
         var half = (this.fetch16 ? this.fetch16(pc) : this.load16(pc)) & 65535;
         this._currentRawInstruction = half;
         if ((half & 3) !== 3) {
