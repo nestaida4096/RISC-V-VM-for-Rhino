@@ -69,6 +69,35 @@
         ", a1=0x" + machine.vm.regs[11].toString(16));
     print("INFO: executing up to " + maxSteps + " guest instructions");
 
+    // Preserve the first traps: the live CSRs are overwritten by later traps.
+    var trapHistory = [];
+    var originalTakeTrap = machine.vm._takeTrap;
+    if (typeof originalTakeTrap === "function") {
+        machine.vm._takeTrap = function (cause, value, interrupt) {
+            var beforePc = this.pc >>> 0;
+            var beforePrivilege = this.privilege;
+            originalTakeTrap.call(this, cause, value, interrupt);
+            if (trapHistory.length < 32) {
+                trapHistory.push({
+                    cause: cause,
+                    value: value >>> 0,
+                    interrupt: !!interrupt,
+                    pc: beforePc,
+                    privilege: beforePrivilege,
+                    target: this.pc >>> 0,
+                    targetPrivilege: this.privilege
+                });
+            }
+        };
+    }
+
+    print("===== Kernel entry words =====");
+    var wordIndex;
+    for (wordIndex = 0; wordIndex < 8; wordIndex++) {
+        print("0x" + ((boot.entry + wordIndex * 4) >>> 0).toString(16) +
+            ": 0x" + (machine.vm.load32((boot.entry + wordIndex * 4) >>> 0) >>> 0).toString(16));
+    }
+
     var result = machine.run(maxSteps);
     print("===== Linux serial output =====");
     if (serialOutput.length) print(serialOutput);
@@ -92,6 +121,19 @@
         } else {
             print(name + "=<unavailable>");
         }
+    }
+    print("===== Trap history (first 32) =====");
+    if (!trapHistory.length) print("(no traps recorded)");
+    for (var trapIndex = 0; trapIndex < trapHistory.length; trapIndex++) {
+        var trap = trapHistory[trapIndex];
+        print("#" + trapIndex +
+            " cause=" + trap.cause +
+            " value=0x" + trap.value.toString(16) +
+            " interrupt=" + trap.interrupt +
+            " pc=0x" + trap.pc.toString(16) +
+            " privilege=" + trap.privilege +
+            " target=0x" + trap.target.toString(16) +
+            " targetPrivilege=" + trap.targetPrivilege);
     }
     print("===== Trap diagnostics =====");
     printCsr("scause");
