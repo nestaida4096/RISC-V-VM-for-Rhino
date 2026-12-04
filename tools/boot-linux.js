@@ -1,0 +1,87 @@
+/*
+ * Load a locally built RV32 Linux Image and initramfs, prepare the guest,
+ * transfer the CPU state to the kernel entry point, and run a bounded slice.
+ *
+ * Run from the repository root:
+ *   tools\\run-rhino.bat tools\\boot-linux.js
+ *   tools\\run-rhino.bat tools\\boot-linux.js dist\\rv32-linux\\Image dist\\rv32-linux\\initramfs.cpio.gz 1000000
+ *
+ * Rhino provides Java interop only at this host boundary for file access.
+ * The emulator modules themselves remain pure ES5 JavaScript.
+ */
+(function () {
+    "use strict";
+
+    function readBinary(path, label) {
+        var file = new java.io.File(path);
+        if (!file.isFile()) {
+            throw new Error(label + " not found: " + file.getAbsolutePath());
+        }
+        var bytes = java.nio.file.Files.readAllBytes(file.toPath());
+        if (!bytes || bytes.length === 0) {
+            throw new Error(label + " is empty: " + file.getAbsolutePath());
+        }
+        print("INFO: " + label + ": " + file.getAbsolutePath() +
+            " (" + bytes.length + " bytes)");
+        return bytes;
+    }
+
+    var args = (typeof arguments !== "undefined") ? arguments : [];
+    var kernelPath = args.length > 0 ? String(args[0]) : "dist/rv32-linux/Image";
+    var initrdPath = args.length > 1 ? String(args[1]) : "dist/rv32-linux/initramfs.cpio.gz";
+    var maxSteps = args.length > 2 ? parseInt(args[2], 10) : 100000;
+    if (!isFinite(maxSteps) || maxSteps < 1) {
+        throw new Error("Instruction budget must be a positive integer");
+    }
+
+    load("src/rv32.js");
+    load("src/rv32-privileged.js");
+    load("src/platform.js");
+    load("src/sv32.js");
+    load("src/fdt.js");
+    load("src/sbi.js");
+    load("src/linux-machine.js");
+
+    var kernelBytes = readBinary(kernelPath, "Linux kernel Image");
+    var initrdBytes = readBinary(initrdPath, "Linux initramfs");
+
+    var serialOutput = "";
+    var machine = RV32LinuxMachine.create({
+        ramBase: 0x80000000,
+        ramSize: 128 * 1024 * 1024,
+        clockHz: 10000000,
+        onOutput: function (character) {
+            serialOutput += character;
+        }
+    });
+
+    var boot = machine.prepare(kernelBytes, initrdBytes, {
+        bootargs: "console=ttyS0 earlycon=sbi rdinit=/init"
+    });
+
+    print("PASS: kernel and initramfs loaded into guest RAM");
+    print("INFO: kernel entry=0x" + boot.entry.toString(16));
+    print("INFO: DTB=0x" + boot.dtbAddress.toString(16) +
+        " (" + boot.dtbSize + " bytes)");
+    print("INFO: initrd=0x" + boot.initrdStart.toString(16) +
+        "-0x" + boot.initrdEnd.toString(16));
+    print("INFO: CPU handoff: privilege=S, a0=" + boot.hartId +
+        ", a1=0x" + machine.vm.regs[11].toString(16));
+    print("INFO: executing up to " + maxSteps + " guest instructions");
+
+    var result = machine.run(maxSteps);
+    print("===== Linux serial output =====");
+    if (serialOutput.length) print(serialOutput);
+    else print("(no serial output in this instruction slice)");
+    print("===== VM status =====");
+    print("steps=" + result.steps);
+    print("pc=0x" + result.pc.toString(16));
+    print("privilege=" + result.privilege);
+    print("halted=" + result.halted);
+    print("shutdown=" + result.shutdown);
+    print("mtime=" + result.mtime);
+    if (result.shutdown) print("shutdownReason=" + result.shutdownReason);
+    if (!result.halted && result.steps >= maxSteps) {
+        print("INFO: instruction budget exhausted; the guest can be resumed with machine.run() in an embedding host.");
+    }
+}());
