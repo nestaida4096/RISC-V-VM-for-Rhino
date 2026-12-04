@@ -124,3 +124,34 @@ Linux boot target. Supply an uncompressed RISC-V Linux `Image` and initramfs
 bytes from the host runtime; this project deliberately does not implement
 filesystem access or kernel decompression. ELF32 fixed-address loading is
 available separately for firmware and bare-metal images.
+
+
+## Rhino runtime environment
+
+The repository includes launchers that provision a pinned Rhino runtime locally.
+Java 17 or newer and an internet connection are required on first launch.
+The launcher downloads the official `org.mozilla:rhino-all` distribution from
+Maven Central into `.runtime/rhino/`; the downloaded JAR is not committed.
+
+The default runtime is Rhino 1.9.2. Override it by setting `RHINO_VERSION`
+before running the Linux launcher, or by setting the same variable in the
+Windows environment.
+
+Linux:
+
+```sh
+./tools/run-rhino.sh
+./tools/run-rhino.sh tests/rv32-smoke.js
+```
+
+Windows:
+
+```bat
+tools\\run-rhino.bat
+tools\\run-rhino.bat tests\\rv32-smoke.js
+```
+
+With no script argument, the launcher opens the interactive Rhino shell.
+With a script argument, it executes that script from the repository root.
+The runtime directory is ignored by Git and can be safely recreated by
+deleting `.runtime/rhino/`.
