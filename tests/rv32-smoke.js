@@ -24,7 +24,7 @@ assertEqual(result.output,"A","UART output");
 var c = new RV32VM({ramSize:4096});
 c.store16(c.ramBase,0x429d); // C.LI x5,7
 c.store16(c.ramBase+2,0x0285); // C.ADDI x5,1
-c.store16(c.ramBase+4,0x0292); // C.SLLI x5,1
+c.store16(c.ramBase+4,0x0286); // C.SLLI x5,1
 c.store16(c.ramBase+6,0x9002); // C.EBREAK
 c.pc=c.ramBase;
 var cr=c.run(16);
