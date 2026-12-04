@@ -8,6 +8,124 @@
 (function (root) {
     "use strict";
 
+
+    function sx(v, bits) { var s = 32 - bits; return (v << s) >> s; }
+    function encI(op, rd, f3, r1, imm) {
+        return (((imm & 4095) << 20) | (r1 << 15) | (f3 << 12) | (rd << 7) | op) >>> 0;
+    }
+    function encR(rd, f3, r1, r2, f7) {
+        return (((f7 || 0) << 25) | (r2 << 20) | (r1 << 15) |
+            (f3 << 12) | (rd << 7) | 0x33) >>> 0;
+    }
+    function encS(f3, r1, r2, imm) {
+        return ((((imm >>> 5) & 127) << 25) | (r2 << 20) | (r1 << 15) |
+            (f3 << 12) | ((imm & 31) << 7) | 0x23) >>> 0;
+    }
+    function encB(f3, r1, r2, imm) {
+        return (((((imm >>> 12) & 1) << 31) |
+            (((imm >>> 5) & 63) << 25) | (r2 << 20) | (r1 << 15) |
+            (f3 << 12) | (((imm >>> 1) & 15) << 8) |
+            (((imm >>> 11) & 1) << 7) | 0x63)) >>> 0;
+    }
+    function encJ(rd, imm) {
+        return (((((imm >>> 20) & 1) << 31) |
+            (((imm >>> 1) & 1023) << 21) |
+            (((imm >>> 11) & 1) << 20) |
+            (((imm >>> 12) & 255) << 12) | (rd << 7) | 0x6f)) >>> 0;
+    }
+    function decodeCompressed(c) {
+        var q = c & 3, f3 = (c >>> 13) & 7;
+        var rd = (c >>> 7) & 31, rs2 = (c >>> 2) & 31;
+        var rp1 = 8 + ((c >>> 7) & 7), rp2 = 8 + ((c >>> 2) & 7);
+        var imm, shamt, sub;
+        if (q === 0) {
+            if (f3 === 0) {
+                imm = (((c >>> 11) & 3) << 4) | (((c >>> 7) & 15) << 6) |
+                    (((c >>> 6) & 1) << 2) | (((c >>> 5) & 1) << 3);
+                if (!imm) return null;
+                return encI(0x13, rp2, 0, 2, imm);
+            }
+            if (f3 === 2 || f3 === 6) {
+                imm = (((c >>> 10) & 7) << 3) | (((c >>> 6) & 1) << 2) |
+                    (((c >>> 5) & 1) << 6);
+                return f3 === 2 ? encI(0x03, rp2, 2, rp1, imm) : encS(2, rp1, rp2, imm);
+            }
+            return null;
+        }
+        if (q === 1) {
+            imm = sx((((c >>> 12) & 1) << 5) | ((c >>> 2) & 31), 6);
+            if (f3 === 0) return encI(0x13, rd, 0, rd, imm);
+            if (f3 === 1 || f3 === 5) {
+                imm = sx((((c >>> 12) & 1) << 11) |
+                    (((c >>> 11) & 1) << 4) | (((c >>> 9) & 3) << 8) |
+                    (((c >>> 8) & 1) << 10) | (((c >>> 7) & 1) << 6) |
+                    (((c >>> 6) & 1) << 7) | (((c >>> 3) & 7) << 1) |
+                    (((c >>> 2) & 1) << 5), 12);
+                return encJ(f3 === 1 ? 1 : 0, imm);
+            }
+            if (f3 === 2) return rd === 0 ? null : encI(0x13, rd, 0, 0, imm);
+            if (f3 === 3) {
+                if (rd === 2) {
+                    imm = sx((((c >>> 12) & 1) << 9) |
+                        (((c >>> 3) & 3) << 7) | (((c >>> 5) & 1) << 6) |
+                        (((c >>> 2) & 1) << 5) | (((c >>> 6) & 1) << 4), 10);
+                    return imm ? encI(0x13, 2, 0, 2, imm) : null;
+                }
+                if (rd === 0 || rd === 2 || imm === 0) return null;
+                return ((imm << 12) | (rd << 7) | 0x37) >>> 0;
+            }
+            if (f3 === 4) {
+                sub = (c >>> 10) & 3;
+                if (sub === 0 || sub === 1) {
+                    shamt = (((c >>> 12) & 1) << 5) | ((c >>> 2) & 31);
+                    if (shamt & 32) return null;
+                    return encI(0x13, rp1, 5, rp1, (sub === 0 ? 0 : 0x400) | shamt);
+                }
+                if (sub === 2) return encI(0x13, rp1, 7, rp1, imm);
+                if ((c >>> 12) & 1) return null;
+                sub = (c >>> 5) & 3;
+                if (sub === 0) return encR(rp1, 0, rp1, rp2, 0x20);
+                if (sub === 1) return encR(rp1, 4, rp1, rp2, 0);
+                if (sub === 2) return encR(rp1, 6, rp1, rp2, 0);
+                return encR(rp1, 7, rp1, rp2, 0);
+            }
+            if (f3 === 6 || f3 === 7) {
+                imm = sx((((c >>> 12) & 1) << 8) |
+                    (((c >>> 10) & 3) << 3) | (((c >>> 5) & 3) << 6) |
+                    (((c >>> 3) & 3) << 1) | (((c >>> 2) & 1) << 5), 9);
+                return encB(f3 === 6 ? 0 : 1, rp1, 0, imm);
+            }
+            return null;
+        }
+        if (q === 2) {
+            if (f3 === 0) {
+                shamt = (((c >>> 12) & 1) << 5) | ((c >>> 2) & 31);
+                return rd === 0 || (shamt & 32) ? null : encI(0x13, rd, 1, rd, shamt);
+            }
+            if (f3 === 2) {
+                imm = (((c >>> 12) & 1) << 5) | (((c >>> 4) & 7) << 2) |
+                    (((c >>> 2) & 3) << 6);
+                return rd === 0 ? null : encI(0x03, rd, 2, 2, imm);
+            }
+            if (f3 === 4) {
+                if (((c >>> 12) & 1) === 0) {
+                    if (rs2 === 0) return rd === 0 ? null : encI(0x67, 0, 0, rd, 0);
+                    return rd === 0 ? null : encR(rd, 0, 0, rs2, 0);
+                }
+                if (rs2 === 0) {
+                    if (rd === 0) return 0x00100073;
+                    return encI(0x67, 1, 0, rd, 0);
+                }
+                return rd === 0 ? null : encR(rd, 0, rd, rs2, 0);
+            }
+            if (f3 === 6) {
+                imm = (((c >>> 9) & 15) << 2) | (((c >>> 7) & 3) << 6);
+                return encS(2, 2, rs2, imm);
+            }
+        }
+        return null;
+    }
+
     function RV32VM(options) {
         options = options || {};
         this.ramBase = (options.ramBase === undefined ? 0x80000000 : options.ramBase) >>> 0;
@@ -116,6 +234,24 @@
         this.regs[0] = 0;
     };
 
+
+    RV32VM.prototype._fetchInstruction = function () {
+        var pc = this.pc >>> 0;
+        var half = (this.fetch16 ? this.fetch16(pc) : this.load16(pc)) & 65535;
+        this._currentRawInstruction = half;
+        if ((half & 3) !== 3) {
+            var expanded = decodeCompressed(half);
+            this._currentInstructionLength = 2;
+            if (expanded === null) return 0xffffffff;
+            return expanded >>> 0;
+        }
+        var upper = (this.fetch16 ? this.fetch16((pc + 2) >>> 0) :
+            this.load16((pc + 2) >>> 0)) & 65535;
+        this._currentRawInstruction = (half | (upper << 16)) >>> 0;
+        this._currentInstructionLength = 4;
+        return this._currentRawInstruction;
+    };
+
     RV32VM.prototype.step = function () {
         if (this.halted) return false;
 
@@ -123,9 +259,11 @@
         var ins;
         if (this._prefetchedInstruction !== undefined) {
             ins = this._prefetchedInstruction >>> 0;
+            this._currentInstructionLength = this._prefetchedInstructionLength || 4;
             this._prefetchedInstruction = undefined;
+            this._prefetchedInstructionLength = undefined;
         } else {
-            ins = (this.fetch32 ? this.fetch32(pc) : this.load32(pc)) >>> 0;
+            ins = this._fetchInstruction();
         }
         var opcode = ins & 127;
         var rd = (ins >>> 7) & 31;
@@ -147,7 +285,7 @@
             (((ins >>> 12) & 255) << 12) |
             (((ins >>> 20) & 1) << 11) |
             (((ins >>> 21) & 1023) << 1), 21);
-        var next = (pc + 4) >>> 0;
+        var next = (pc + (this._currentInstructionLength || 4)) >>> 0;
         var address;
         var value;
         var take;
@@ -243,7 +381,7 @@
             throw new Error("Unsupported opcode 0x" + opcode.toString(16) + " at 0x" + pc.toString(16));
         }
 
-        if (next & 3) {
+        if (next & 1) {
             if (opcode === 0x6f || opcode === 0x67) this.regs[rd] = oldRdValue;
             this.regs[0] = 0;
             var misalignedTarget = new Error("Instruction address misaligned at 0x" + next.toString(16));
