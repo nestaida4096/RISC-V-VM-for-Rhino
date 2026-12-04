@@ -8,7 +8,13 @@
  *
  * Rhino provides Java interop only at this host boundary for file access.
  * The emulator modules themselves remain pure ES5 JavaScript.
+ *
+ * Rhino's shell exposes command-line parameters through the top-level
+ * 'arguments' variable. Capture it before entering this IIFE so the function's
+ * own empty arguments object does not hide the script parameters.
  */
+var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
+
 (function () {
     "use strict";
 
@@ -26,13 +32,15 @@
         return bytes;
     }
 
-    var args = (typeof arguments !== "undefined") ? arguments : [];
+    var args = scriptArguments;
     var kernelPath = args.length > 0 ? String(args[0]) : "dist/rv32-linux/Image";
     var initrdPath = args.length > 1 ? String(args[1]) : "dist/rv32-linux/initramfs.cpio.gz";
     var maxSteps = args.length > 2 ? parseInt(args[2], 10) : 100000;
-    if (!isFinite(maxSteps) || maxSteps < 1) {
+    if (!isFinite(maxSteps) || maxSteps < 1 || Math.floor(maxSteps) !== maxSteps) {
         throw new Error("Instruction budget must be a positive integer");
     }
+    print("INFO: received " + args.length + " script arguments");
+    print("INFO: instruction budget=" + maxSteps);
 
     load("src/rv32.js");
     load("src/rv32-privileged.js");
