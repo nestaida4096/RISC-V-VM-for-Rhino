@@ -7,6 +7,13 @@ load("src/rv32.js");
 function assertEqual(actual, expected, label) {
     if (actual !== expected) throw new Error("FAIL " + label + ": expected " + expected + ", got " + actual);
 }
+function assertU32Equal(actual, expected, label) {
+    if ((actual >>> 0) !== (expected >>> 0)) {
+        throw new Error("FAIL " + label + ": expected 0x" +
+            (expected >>> 0).toString(16) + ", got 0x" +
+            (actual >>> 0).toString(16));
+    }
+}
 var vm = new RV32VM({ramSize:4096});
 vm.loadProgram([
     0x04100093, 0x10000137, 0x00110023, 0x80000237,
@@ -50,21 +57,21 @@ var privileged = new RV32VM({ramSize:4096});
 RV32Privileged.install(privileged);
 privileged.privilege = 1;
 privileged._writeCSR(0x105, 0x804010a8);
-assertEqual(privileged.csrs.stvec,0x804010a8,"STVEC writes named CSR state");
-assertEqual(privileged._readCSR(0x105),0x804010a8,"STVEC reads named CSR state");
+assertU32Equal(privileged.csrs.stvec,0x804010a8,"STVEC writes named CSR state");
+assertU32Equal(privileged._readCSR(0x105),0x804010a8,"STVEC reads named CSR state");
 privileged._writeCSR(0x141,0x80400088);
-assertEqual(privileged.csrs.sepc,0x80400088,"SEPC writes named CSR state");
-assertEqual(privileged._readCSR(0x141),0x80400088,"SEPC reads named CSR state");
+assertU32Equal(privileged.csrs.sepc,0x80400088,"SEPC writes named CSR state");
+assertU32Equal(privileged._readCSR(0x141),0x80400088,"SEPC reads named CSR state");
 privileged._writeCSR(0x142,12);
 assertEqual(privileged.csrs.scause,12,"SCAUSE writes named CSR state");
 assertEqual(privileged._readCSR(0x142),12,"SCAUSE reads named CSR state");
 privileged._writeCSR(0x143,0x80400088);
-assertEqual(privileged.csrs.stval,0x80400088,"STVAL writes named CSR state");
-assertEqual(privileged._readCSR(0x143),0x80400088,"STVAL reads named CSR state");
+assertU32Equal(privileged.csrs.stval,0x80400088,"STVAL writes named CSR state");
+assertU32Equal(privileged._readCSR(0x143),0x80400088,"STVAL reads named CSR state");
 privileged._takeTrap(12,0x80400088,false);
-assertEqual(privileged.pc,0x804010a8,"delegated instruction page fault uses STVEC");
-assertEqual(privileged.csrs.sepc,0x80400088,"delegated instruction page fault records SEPC");
+assertU32Equal(privileged.pc,0x804010a8,"delegated instruction page fault uses STVEC");
+assertU32Equal(privileged.csrs.sepc,0x80400088,"delegated instruction page fault records SEPC");
 assertEqual(privileged.csrs.scause,12,"delegated instruction page fault records SCAUSE");
-assertEqual(privileged.csrs.stval,0x80400088,"delegated instruction page fault records STVAL");
+assertU32Equal(privileged.csrs.stval,0x80400088,"delegated instruction page fault records STVAL");
 
 print("PASS: RV32I/RV32C execution and privileged CSR/trap state");
