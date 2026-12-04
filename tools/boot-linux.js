@@ -81,6 +81,28 @@
     print("shutdown=" + result.shutdown);
     print("mtime=" + result.mtime);
     if (result.shutdown) print("shutdownReason=" + result.shutdownReason);
+
+    // CSR diagnostics help identify traps that redirect execution away from
+    // the Linux Image entry point (for example, an exception to stvec=0).
+    var csrs = machine.vm.csrs || {};
+    function printCsr(name) {
+        var value = csrs[name];
+        if (typeof value === "number") {
+            print(name + "=0x" + (value >>> 0).toString(16));
+        } else {
+            print(name + "=<unavailable>");
+        }
+    }
+    print("===== Trap diagnostics =====");
+    printCsr("scause");
+    printCsr("sepc");
+    printCsr("stval");
+    printCsr("stvec");
+    printCsr("mcause");
+    printCsr("mepc");
+    printCsr("mtval");
+    printCsr("satp");
+    printCsr("mstatus");
     if (!result.halted && result.steps >= maxSteps) {
         print("INFO: instruction budget exhausted; this is not by itself a Linux boot failure or success.");
     }
