@@ -155,3 +155,25 @@ With no script argument, the launcher opens the interactive Rhino shell.
 With a script argument, it executes that script from the repository root.
 The runtime directory is ignored by Git and can be safely recreated by
 deleting `.runtime/rhino/`.
+
+## Verify the Linux machine assembly
+
+After the runtime smoke test, run the integration smoke test:
+
+Linux:
+
+```sh
+bash tools/run-rhino.sh tests/linux-machine-init-smoke.js
+```
+
+Windows:
+
+```bat
+tools\\run-rhino.bat tests\\linux-machine-init-smoke.js
+```
+
+This test loads all seven VM modules, creates the integrated Linux machine,
+checks its initial CPU/platform state, verifies RAM access, and checks the
+generated device-tree blob (DTB) header. It does not load or execute a Linux
+kernel; guest boot validation remains a separate step.
+
