@@ -192,6 +192,18 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     print("halted=" + result.halted);
     print("shutdown=" + result.shutdown);
     print("mtime=" + result.mtime);
+
+    // The RV32 register file is indexed by architectural register number.
+    // These saved registers are useful when execution stops inside
+    // memmap_init_range(), where they hold the current PFN and loop bounds.
+    print("===== Memory initialization registers =====");
+    function printRegister(name, index) {
+        print(name + "=0x" + (machine.vm.regs[index] >>> 0).toString(16));
+    }
+    printRegister("s1 (x9)", 9);
+    printRegister("s2 (x18)", 18);
+    printRegister("s3 (x19)", 19);
+    printRegister("s8 (x24)", 24);
     if (result.shutdown) print("shutdownReason=" + result.shutdownReason);
 
     // CSR diagnostics help identify traps that redirect execution away from
