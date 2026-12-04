@@ -63,7 +63,7 @@
                     (((c >>> 2) & 1) << 5), 12);
                 return encJ(f3 === 1 ? 1 : 0, imm);
             }
-            if (f3 === 2) return rd === 0 ? null : encI(0x13, rd, 0, 0, imm);
+            if (f3 === 2) return rd === 0 ? 0x00000013 : encI(0x13, rd, 0, 0, imm);
             if (f3 === 3) {
                 if (rd === 2) {
                     imm = sx((((c >>> 12) & 1) << 9) |
@@ -100,7 +100,7 @@
         if (q === 2) {
             if (f3 === 0) {
                 shamt = (((c >>> 12) & 1) << 5) | ((c >>> 2) & 31);
-                return rd === 0 || (shamt & 32) ? null : encI(0x13, rd, 1, rd, shamt);
+                return (shamt & 32) ? null : (rd === 0 ? 0x00000013 : encI(0x13, rd, 1, rd, shamt));
             }
             if (f3 === 2) {
                 imm = (((c >>> 12) & 1) << 5) | (((c >>> 4) & 7) << 2) |
@@ -110,13 +110,13 @@
             if (f3 === 4) {
                 if (((c >>> 12) & 1) === 0) {
                     if (rs2 === 0) return rd === 0 ? null : encI(0x67, 0, 0, rd, 0);
-                    return rd === 0 ? null : encR(rd, 0, 0, rs2, 0);
+                    return rd === 0 ? 0x00000013 : encR(rd, 0, 0, rs2, 0);
                 }
                 if (rs2 === 0) {
                     if (rd === 0) return 0x00100073;
                     return encI(0x67, 1, 0, rd, 0);
                 }
-                return rd === 0 ? null : encR(rd, 0, rd, rs2, 0);
+                return rd === 0 ? 0x00000013 : encR(rd, 0, rd, rs2, 0);
             }
             if (f3 === 6) {
                 imm = (((c >>> 9) & 15) << 2) | (((c >>> 7) & 3) << 6);
