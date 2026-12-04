@@ -44,4 +44,27 @@ var mr=m.run(16);
 assertEqual(mr.halted,true,"compressed stack memory EBREAK");
 assertEqual(m.regs[9],-22,"C.SWSP/C.LWSP round trip");
 assertEqual(m.load32(m.ramBase+0x100),-22,"compressed store result");
-print("PASS: RV32I arithmetic, RAM load/store, UART TX, EBREAK, and RV32C immediate instructions");
+// Privileged CSR aliases must access the named architectural state used by trap handling.
+load("src/rv32-privileged.js");
+var privileged = new RV32VM({ramSize:4096});
+RV32Privileged.install(privileged);
+privileged.privilege = 1;
+privileged._writeCSR(0x105, 0x804010a8);
+assertEqual(privileged.csrs.stvec,0x804010a8,"STVEC writes named CSR state");
+assertEqual(privileged._readCSR(0x105),0x804010a8,"STVEC reads named CSR state");
+privileged._writeCSR(0x141,0x80400088);
+assertEqual(privileged.csrs.sepc,0x80400088,"SEPC writes named CSR state");
+assertEqual(privileged._readCSR(0x141),0x80400088,"SEPC reads named CSR state");
+privileged._writeCSR(0x142,12);
+assertEqual(privileged.csrs.scause,12,"SCAUSE writes named CSR state");
+assertEqual(privileged._readCSR(0x142),12,"SCAUSE reads named CSR state");
+privileged._writeCSR(0x143,0x80400088);
+assertEqual(privileged.csrs.stval,0x80400088,"STVAL writes named CSR state");
+assertEqual(privileged._readCSR(0x143),0x80400088,"STVAL reads named CSR state");
+privileged._takeTrap(12,0x80400088,false);
+assertEqual(privileged.pc,0x804010a8,"delegated instruction page fault uses STVEC");
+assertEqual(privileged.csrs.sepc,0x80400088,"delegated instruction page fault records SEPC");
+assertEqual(privileged.csrs.scause,12,"delegated instruction page fault records SCAUSE");
+assertEqual(privileged.csrs.stval,0x80400088,"delegated instruction page fault records STVAL");
+
+print("PASS: RV32I/RV32C execution and privileged CSR/trap state");
