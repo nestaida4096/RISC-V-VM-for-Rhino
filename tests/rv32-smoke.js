@@ -51,6 +51,9 @@ var mr=m.run(16);
 assertEqual(mr.halted,true,"compressed stack memory EBREAK");
 assertEqual(m.regs[9],-22,"C.SWSP/C.LWSP round trip");
 assertEqual(m.load32(m.ramBase+0x100),-22,"compressed store result");
+// Load the privileged extension before exercising CSR instructions.
+load("src/rv32-privileged.js");
+
 // Exercise the architectural CSR instruction path, not only the helper methods.
 var csrInstructionVm = new RV32VM({ramSize: 4096});
 RV32Privileged.install(csrInstructionVm);
@@ -61,7 +64,6 @@ assertU32Equal(csrInstructionVm.regs[5], 0x40001105,
     "CSRRS reads MISA through the instruction decoder");
 
 // Privileged CSR aliases must access the named architectural state used by trap handling.
-load("src/rv32-privileged.js");
 var privileged = new RV32VM({ramSize:4096});
 RV32Privileged.install(privileged);
 privileged.privilege = 1;
