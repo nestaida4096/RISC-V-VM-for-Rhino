@@ -5,6 +5,7 @@
  * Run from the repository root:
  *   tools\\run-rhino.bat tools\\boot-linux.js
  *   tools\\run-rhino.bat tools\\boot-linux.js dist\\rv32-linux\\Image dist\\rv32-linux\\initramfs.cpio.gz 1000000
+ *   Add --diagnostics after the instruction budget for detailed post-run diagnostics.
  *
  * Rhino provides Java interop only at this host boundary for file access.
  * The emulator modules themselves remain pure ES5 JavaScript.
@@ -48,11 +49,13 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     var kernelPath = args.length > 0 ? String(args[0]) : "dist/rv32-linux/Image";
     var initrdPath = args.length > 1 ? String(args[1]) : "dist/rv32-linux/initramfs.cpio.gz";
     var maxSteps = args.length > 2 ? parseInt(args[2], 10) : 100000;
+    var diagnostics = args.length > 3 && String(args[3]) === "--diagnostics";
     if (!isFinite(maxSteps) || maxSteps < 1 || Math.floor(maxSteps) !== maxSteps) {
         throw new Error("Instruction budget must be a positive integer");
     }
     print("INFO: received " + args.length + " script arguments");
     print("INFO: instruction budget=" + maxSteps);
+    print("INFO: diagnostics=" + (diagnostics ? "enabled" : "disabled"));
 
     load("src/rv32.js");
     load("src/rv32-privileged.js");
@@ -94,6 +97,7 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         ", a1=0x" + machine.vm.regs[11].toString(16));
     print("INFO: executing up to " + maxSteps + " guest instructions");
 
+    if (diagnostics) {
     // Preserve the first traps: the live CSRs are overwritten by later traps.
     var trapHistory = [];
     var originalTakeTrap = machine.vm._takeTrap;
@@ -299,6 +303,7 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     printCsr("mstatus");
     if (!result.halted && result.steps >= maxSteps) {
         print("INFO: instruction budget exhausted; this is not by itself a Linux boot failure or success.");
+    }
     }
 
     var scriptElapsed =
