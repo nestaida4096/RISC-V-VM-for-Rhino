@@ -59,4 +59,4 @@ if not errorlevel 1 (
 
 echo [graaljs] Runtime ready: %REPO_ROOT%\target\graaljs\lib
 echo [graaljs] Compiler module path ready: %COMPILER_CLASSPATH_FILE%
-endlocal
+endlocal & exit /b 0
