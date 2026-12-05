@@ -261,6 +261,7 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         printRegister("ra (x1) return address", 1);
         printRegister("sp (x2)", 2);
         printRegister("s0 (x8)", 8);
+        printRegister("s1 (x9) initcall function pointer", 9);
         print("return instruction address=0x" +
             ((machine.vm.regs[1] - 4) >>> 0).toString(16));
     }
