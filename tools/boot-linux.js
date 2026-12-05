@@ -149,6 +149,9 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             ": 0x" + (machine.vm.load32((boot.entry + wordIndex * 4) >>> 0) >>> 0).toString(16));
     }
 
+    }
+
+    // Guest execution and its timing must run regardless of diagnostics.
     var runStartNanos = java.lang.System.nanoTime();
     var result = machine.run(maxSteps);
     var runElapsed = (java.lang.System.nanoTime() - runStartNanos) / 1000000000.0;
@@ -164,6 +167,7 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     print("instructionExecution=" + timing.instructionExecution.toFixed(3) + " sec");
     print("scriptTotal=" + scriptElapsed.toFixed(3) + " sec");
 
+    if (diagnostics) {
     // Read page-table entries through the raw RAM backing store. These reads
     // deliberately bypass Sv32 translation so diagnostics remain usable after
     // a page fault redirects execution to stvec=0.
