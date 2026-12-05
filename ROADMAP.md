@@ -1,11 +1,10 @@
 # Roadmap
 
-This document records planned directions and alternatives for the RISC-V VM project.
-Items in the evaluation section are proposals, not implementation commitments.
+This document records the project's implementation direction, migration scope, and longer-term alternatives.
 
 ## Runtime and implementation strategy evaluation
 
-The current implementation is a JavaScript RISC-V VM executed by Rhino. The following four directions are retained as alternatives for a future performance and capability evaluation.
+The current implementation is a JavaScript RISC-V VM executed by Rhino. Option 2 is the selected runtime migration. Options 1, 3, and 4 remain alternatives or possible future directions; they are not part of the current migration.
 
 ### Option 1: Optimize the existing Rhino implementation
 
@@ -15,13 +14,37 @@ The current implementation is a JavaScript RISC-V VM executed by Rhino. The foll
 
 **Trade-off:** Lowest rewrite cost and maximum reuse of the current implementation, but performance may remain constrained by the Rhino execution model.
 
-### Option 2: Migrate the JavaScript runtime from Rhino to GraalJS
+### Option 2: Migrate the JavaScript runtime from Rhino to GraalJS — selected
 
 - Keep the VM implementation in JavaScript.
 - Replace the Rhino execution environment with GraalJS.
-- Verify Java interoperability, script compatibility, startup time, and sustained execution performance.
+- Preserve the RV32 CPU, privileged architecture, Sv32, platform devices, FDT, SBI, and Linux-machine behavior unless a runtime incompatibility requires a narrowly scoped adaptation.
+- Verify script compatibility, host interoperability, startup time, memory use, and sustained execution performance.
 
-**Trade-off:** Smaller migration than a language rewrite. JIT compilation may improve long-running workloads, but a speedup is not assumed and must be demonstrated by controlled benchmarks.
+**Trade-off:** This is substantially smaller than rewriting the VM in Java. GraalJS JIT compilation may improve long-running workloads, but a speedup is not assumed and must be demonstrated by controlled benchmarks.
+
+#### Migration scope
+
+The initial repository audit found that the seven VM modules under `src/` use ES5 JavaScript and do not directly reference Rhino APIs, `java.*`, Node.js APIs, or third-party libraries. The VM core is therefore intended to remain unchanged during the initial runtime migration.
+
+The runtime-specific boundary is concentrated in the host tooling:
+
+- `tools/run-rhino.sh` and `tools/run-rhino.bat` launch the Rhino shell.
+- `tools/setup-rhino.sh` and `tools/setup-rhino.bat` provision `rhino-all`.
+- `tools/boot-linux.js` uses Rhino shell globals (`load`, `print`, and command-line `arguments`) and Java interop for file reads and monotonic timing.
+
+Replace this boundary with a GraalJS host launcher and a narrow host bridge for script loading, arguments, output, binary file access, and monotonic timing. Avoid granting unrestricted host access to guest JavaScript when a limited bridge is sufficient. Keep Linux and Windows launch paths equivalent. The exact GraalJS artifact/version and launcher packaging are implementation decisions to verify before pinning dependencies.
+
+#### Migration sequence and acceptance criteria
+
+1. Preserve the existing Rhino launcher and scripts as the reference implementation until GraalJS parity is demonstrated.
+2. Add the GraalJS runtime and host launcher without changing VM instruction or device semantics.
+3. Run the existing smoke and integration tests under both runtimes, using identical test inputs.
+4. Compare the same RV32 Linux kernel and initramfs, confirming the serial output reaches the BusyBox shell prompt under GraalJS.
+5. Benchmark equal instruction budgets and guest workloads. Record runtime startup, image loading/preparation, instruction execution time, peak/steady memory use, and warm-up behavior separately.
+6. Keep the migration only if compatibility is preserved; report measured performance rather than assuming JIT guarantees a speedup.
+
+Do not combine this migration with the Java VM rewrite, RV64 support, new devices, or unrelated emulator changes.
 
 ### Option 3: Rewrite the VM in Java
 
@@ -72,4 +95,4 @@ Evaluate the four options using the same guest image and workload where possible
 - Debugging, profiling, and testability.
 - For Option 4, architecture coverage and real-time display latency, update efficiency, and correctness.
 
-No option has been selected as the replacement direction yet. Preserve the current working implementation until measurements and a migration plan justify a change.
+Option 2 (GraalJS) is the selected runtime migration. Options 1, 3, and 4 remain documented alternatives; selecting Option 2 does not authorize a Java VM rewrite or the broader capabilities described in Option 4. Preserve the Rhino implementation as a reference until GraalJS compatibility and benchmark results are established.
