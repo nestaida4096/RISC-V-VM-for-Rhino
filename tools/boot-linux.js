@@ -175,6 +175,13 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     print("instructionExecution=" + timing.instructionExecution.toFixed(3) + " sec");
     print("scriptTotal=" + scriptElapsed.toFixed(3) + " sec");
 
+    // Serial output is part of the normal boot result, not optional diagnostics.
+    // Always expose both its byte-independent JS character count and captured text.
+    print("===== Linux serial output =====");
+    print("characters=" + serialOutput.length);
+    if (serialOutput.length) print(serialOutput);
+    else print("(no serial output captured)");
+
     if (diagnostics) {
     // Read page-table entries through the raw RAM backing store. These reads
     // deliberately bypass Sv32 translation so diagnostics remain usable after
@@ -235,9 +242,6 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     }
     printPageWalk(0x80400088);
     printPageWalk(0x80400000);
-    print("===== Linux serial output =====");
-    if (serialOutput.length) print(serialOutput);
-    else print("(no serial output in this instruction slice)");
     print("===== VM status =====");
     print("steps=" + result.steps);
     print("pc=0x" + result.pc.toString(16));
