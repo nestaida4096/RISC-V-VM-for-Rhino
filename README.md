@@ -4,6 +4,10 @@ Pure JavaScript RISC-V machine intended to run in Rhino. The host runtime is
 provided separately; this repository contains the emulator and boot support,
 not a filesystem or process launcher.
 
+For a guided explanation of the project structure, Linux guest operation,
+interactive serial I/O, measured performance, and current verification status,
+see the [Japanese project overview](docs/PROJECT_OVERVIEW.ja.md).
+
 ## Module load order
 
 Load these scripts in the listed order from the Rhino host:
@@ -53,9 +57,11 @@ The output files are written to `dist/rv32-linux/`:
 The build workspace is `.build-rv32-linux/`. Set `WORK_DIR`, `OUTPUT_DIR`,
 `JOBS`, `CROSS_COMPILE`, `MARCH`, `ABI`, `LINUX_VERSION`, or
 `BUSYBOX_VERSION` to override defaults. The script builds artifacts only;
-it does not run or validate the guest Linux image. Linux boot compatibility
-with this VM remains unverified until the generated images are supplied to
-the Rhino host runtime and booted there.
+it does not boot or validate the guest Linux image as part of the build.
+Separately, Linux 6.12.1 and a BusyBox shell have been booted and exercised
+in the interactive GraalJS host workflow; see the
+[project overview](docs/PROJECT_OVERVIEW.ja.md) for the verified scope and
+the distinction between boot testing and the bounded performance test.
 
 ## Create a Linux machine
 
@@ -112,15 +118,16 @@ space does not eagerly allocate 128 MiB of JavaScript array entries.
 
 ## Important limitations
 
-This is an implementation target, not a claim of verified Linux compatibility. The boot path expects a little-endian, uncompressed RV32 Linux `Image` built for RV32IMA + Zicntr + Zicsr + Zifencei (without compressed instructions or floating point), plus an initramfs containing `/init`.
-The interpreter still needs end-to-end validation against a matching RV32 Linux
-kernel and initramfs. In particular, instruction/CSR corner cases, interrupt timing, UART receive
-behavior, PLIC source behavior, SBI conformance, and platform-specific Linux
-driver expectations still require end-to-end validation.
-
 The current target is single-hart RV32IMA and has no virtio block device, FPU,
-or PMP enforcement. Use an initramfs with an `/init` program for the initial
-Linux boot target. Supply an uncompressed RISC-V Linux `Image` and initramfs
-bytes from the host runtime; this project deliberately does not implement
-filesystem access or kernel decompression. ELF32 fixed-address loading is
-available separately for firmware and bare-metal images.
+or PMP enforcement. The demonstrated Linux workflow uses an uncompressed,
+little-endian RV32 Linux `Image` and an initramfs containing `/init`; the host
+supplies these bytes, and this project does not implement filesystem access
+or kernel decompression. An interactive Linux 6.12.1 / BusyBox shell boot has
+been verified, but this does not imply complete Linux compatibility.
+Instruction/CSR corner cases, interrupt timing, UART receive behavior, PLIC
+source behavior, SBI conformance, and platform-specific Linux driver
+expectations still require broader end-to-end validation. Reboot and poweroff
+coordination are also still under verification.
+
+ELF32 fixed-address loading is available separately for firmware and
+bare-metal images.
