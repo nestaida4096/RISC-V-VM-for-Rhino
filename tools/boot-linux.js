@@ -271,6 +271,21 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             savedRaPhysical.toString(16));
         print("saved ra value=0x" +
             savedRa.toString(16));
+
+        // sort() saves its caller's return address at s0 - 4.
+        // Here sort()'s frame pointer is the current sort_r() s0.
+        var sortSavedRaVirtual = (framePointer + 28) >>> 0;
+        var sortSavedRaPhysical =
+            machine.vm.translateAddress(sortSavedRaVirtual, "load");
+        var sortSavedRa =
+            rawPhysicalRead32(sortSavedRaPhysical) >>> 0;
+
+        print("sort saved ra virtual=0x" +
+            sortSavedRaVirtual.toString(16));
+        print("sort saved ra physical=0x" +
+            sortSavedRaPhysical.toString(16));
+        print("sort caller return address=0x" +
+            sortSavedRa.toString(16));
     } catch (stackError) {
         print("stack read failed: " + stackError);
     }
