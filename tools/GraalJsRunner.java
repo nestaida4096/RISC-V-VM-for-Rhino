@@ -53,54 +53,61 @@ public final class GraalJsRunner {
     }
 
     private static void installBindings(Context context, String[] commandLine) {
-        Value bindings = context.getBindings("js");
-        String[] scriptArguments = new String[Math.max(0, commandLine.length - 1)];
-        if (scriptArguments.length > 0) {
-            System.arraycopy(commandLine, 1, scriptArguments, 0, scriptArguments.length);
-        }
-
-        bindings.putMember("arguments", ProxyArray.fromArray((Object[]) scriptArguments));
-        bindings.putMember("print", (ProxyExecutable) values -> {
-            StringBuilder line = new StringBuilder();
-            for (int index = 0; index < values.length; index++) {
-                if (index > 0) {
-                    line.append(' ');
+            Value bindings = context.getBindings("js");
+            String[] scriptArguments = new String[Math.max(0, commandLine.length - 1)];
+            if (scriptArguments.length > 0) {
+                System.arraycopy(commandLine, 1, scriptArguments, 0, scriptArguments.length);
+            }
+    
+            bindings.putMember("arguments", ProxyArray.fromArray((Object[]) scriptArguments));
+            bindings.putMember("print", (ProxyExecutable) values -> {
+                StringBuilder line = new StringBuilder();
+                for (int index = 0; index < values.length; index++) {
+                    if (index > 0) {
+                        line.append(' ');
+                    }
+                    line.append(values[index].isNull() ? "null" : values[index].toString());
                 }
-                line.append(values[index].isNull() ? "null" : values[index].toString());
-            }
-            System.out.println(line);
-            return null;
-        });
-        bindings.putMember("load", (ProxyExecutable) values -> {
-            if (values.length != 1) {
-                throw new IllegalArgumentException("load() expects exactly one script path");
-            }
-            evaluateFile(context, Path.of(values[0].asString()));
-            return null;
-        });
-
-        Map<String, Object> hostMembers = new LinkedHashMap<>();
-        hostMembers.put("nanoTime", (ProxyExecutable) values ->
-            (double) System.nanoTime());
-        hostMembers.put("absolutePath", (ProxyExecutable) values -> {
-            requireOneArgument(values, "absolutePath");
-            return Path.of(values[0].asString()).toAbsolutePath().normalize().toString();
-        });
-        hostMembers.put("readBinary", (ProxyExecutable) values -> {
-            requireOneArgument(values, "readBinary");
-            Path path = Path.of(values[0].asString()).toAbsolutePath().normalize();
-            if (!Files.isRegularFile(path)) {
-                throw new IllegalArgumentException("File not found: " + path);
-            }
-            byte[] bytes = Files.readAllBytes(path);
-            if (bytes.length == 0) {
-                throw new IllegalArgumentException("File is empty: " + path);
-            }
-            return bytes;
-        });
-        bindings.putMember("host", ProxyObject.fromMap(hostMembers));
-    }
-
+                System.out.println(line);
+                return null;
+            });
+            bindings.putMember("load", (ProxyExecutable) values -> {
+                if (values.length != 1) {
+                    throw new IllegalArgumentException("load() expects exactly one script path");
+                }
+                try {
+                    evaluateFile(context, Path.of(values[0].asString()));
+                } catch (IOException error) {
+                    throw new RuntimeException("Failed to load script", error);
+                }
+                return null;
+            });
+    
+            Map<String, Object> hostMembers = new LinkedHashMap<>();
+            hostMembers.put("nanoTime", (ProxyExecutable) values ->
+                (double) System.nanoTime());
+            hostMembers.put("absolutePath", (ProxyExecutable) values -> {
+                requireOneArgument(values, "absolutePath");
+                return Path.of(values[0].asString()).toAbsolutePath().normalize().toString();
+            });
+            hostMembers.put("readBinary", (ProxyExecutable) values -> {
+                requireOneArgument(values, "readBinary");
+                Path path = Path.of(values[0].asString()).toAbsolutePath().normalize();
+                if (!Files.isRegularFile(path)) {
+                    throw new IllegalArgumentException("File not found: " + path);
+                }
+                try {
+                    byte[] bytes = Files.readAllBytes(path);
+                    if (bytes.length == 0) {
+                        throw new IllegalArgumentException("File is empty: " + path);
+                    }
+                    return bytes;
+                } catch (IOException error) {
+                    throw new RuntimeException("Failed to read binary file: " + path, error);
+                }
+            });
+            bindings.putMember("host", ProxyObject.fromMap(hostMembers));
+        }
     private static void requireOneArgument(Value[] values, String methodName) {
         if (values.length != 1) {
             throw new IllegalArgumentException(methodName + "() expects exactly one argument");
