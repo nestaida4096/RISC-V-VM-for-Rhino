@@ -128,7 +128,52 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             ": 0x" + (machine.vm.load32((boot.entry + wordIndex * 4) >>> 0) >>> 0).toString(16));
     }
 
+    // Temporary call-count profiling. This intentionally counts invocations,
+    // not elapsed time; wrapper overhead means do not use this run as a speed benchmark.
+    var profileCounters = {};
+
+    function countCalls(object, method, label) {
+        var original = object[method];
+        if (typeof original !== "function") {
+            profileCounters[label] = "unavailable";
+            return;
+        }
+        profileCounters[label] = 0;
+        object[method] = function () {
+            profileCounters[label]++;
+            return original.apply(this, arguments);
+        };
+    }
+
+    countCalls(machine.vm, "step", "vm.step");
+    countCalls(machine.vm, "_checkInterrupt", "interrupt.check");
+    countCalls(machine.vm, "_fetchInstruction", "instruction.fetch");
+
+    countCalls(machine.vm, "load8", "memory.load8");
+    countCalls(machine.vm, "load16", "memory.load16");
+    countCalls(machine.vm, "load32", "memory.load32");
+    countCalls(machine.vm, "store8", "memory.store8");
+    countCalls(machine.vm, "store16", "memory.store16");
+    countCalls(machine.vm, "store32", "memory.store32");
+
+    countCalls(machine.platform, "tick", "platform.tick");
+    countCalls(machine.platform, "_refreshInterrupts", "interrupt.refresh");
+
+    var profileStart = java.lang.System.nanoTime();
     var result = machine.run(maxSteps);
+    var profileElapsed =
+        (java.lang.System.nanoTime() - profileStart) / 1000000000.0;
+
+    print("===== Performance call-count profile =====");
+    print("elapsed=" + profileElapsed.toFixed(3) + " sec");
+    print("instructions=" + result.steps);
+    print("MIPS=" + (result.steps / profileElapsed / 1000000).toFixed(5));
+    var profileName;
+    for (profileName in profileCounters) {
+        if (profileCounters.hasOwnProperty(profileName)) {
+            print(profileName + "=" + profileCounters[profileName]);
+        }
+    }
 
     // Read page-table entries through the raw RAM backing store. These reads
     // deliberately bypass Sv32 translation so diagnostics remain usable after
