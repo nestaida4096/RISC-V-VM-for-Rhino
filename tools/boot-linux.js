@@ -104,14 +104,15 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     if (diagnostics) {
         var originalPlatformUartWrite = machine.platform._uartWrite;
         machine.platform._uartWrite = function (register, value) {
-            if (register === 0 && !(this.uart[3] & 0x80)) {
+            if (register === 0) {
                 var source = insideSbiEcall ? "SBI" : "UART-MMIO";
                 if (insideSbiEcall) serialWriteDiagnostics.sbiWrites++;
                 else serialWriteDiagnostics.uartMmioWrites++;
                 if (serialWriteDiagnostics.firstWrites.length < 64) {
                     serialWriteDiagnostics.firstWrites.push({
                         source: source,
-                        value: value & 255
+                        value: value & 255,
+                        dlab: !!(this.uart[3] & 0x80)
                     });
                 }
             }
@@ -277,8 +278,8 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     printPageWalk(0x80400088);
     printPageWalk(0x80400000);
     print("===== Serial write diagnostics =====");
-    print("SBI console character writes=" + serialWriteDiagnostics.sbiWrites);
-    print("16550 UART MMIO character writes=" + serialWriteDiagnostics.uartMmioWrites);
+    print("SBI UART-register-0 writes=" + serialWriteDiagnostics.sbiWrites);
+    print("16550 UART MMIO register-0 writes=" + serialWriteDiagnostics.uartMmioWrites);
     if (!serialWriteDiagnostics.firstWrites.length) {
         print("(no UART transmit-register writes recorded)");
     }
@@ -286,7 +287,8 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         var serialWrite = serialWriteDiagnostics.firstWrites[serialIndex];
         print("#" + serialIndex + " source=" + serialWrite.source +
             " value=0x" + ("0" + serialWrite.value.toString(16)).slice(-2) +
-            " (" + serialWrite.value + ")");
+            " (" + serialWrite.value + ")" +
+            " DLAB=" + serialWrite.dlab);
     }
     print("===== Linux serial output =====");
     if (serialOutput.length) print(serialOutput);
