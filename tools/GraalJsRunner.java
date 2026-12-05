@@ -66,7 +66,14 @@ public final class GraalJsRunner {
                     if (index > 0) {
                         line.append(' ');
                     }
-                    line.append(values[index].isNull() ? "null" : values[index].toString());
+                    Value value = values[index];
+                    if (value.isNull()) {
+                        line.append("null");
+                    } else if (value.isString()) {
+                        line.append(value.asString());
+                    } else {
+                        line.append(value.toString());
+                    }
                 }
                 System.out.println(line);
                 return null;
