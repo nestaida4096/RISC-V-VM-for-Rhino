@@ -150,23 +150,36 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     if (diagnostics) {
     // Preserve the first traps: the live CSRs are overwritten by later traps.
     var trapHistory = [];
+    var trapCounts = {};
+    var lastTrap = null;
     var originalTakeTrap = machine.vm._takeTrap;
     if (typeof originalTakeTrap === "function") {
         machine.vm._takeTrap = function (cause, value, interrupt) {
             var beforePc = this.pc >>> 0;
             var beforePrivilege = this.privilege;
             originalTakeTrap.call(this, cause, value, interrupt);
-            if (trapHistory.length < 32) {
-                trapHistory.push({
-                    cause: cause,
-                    value: value >>> 0,
-                    interrupt: !!interrupt,
-                    pc: beforePc,
-                    privilege: beforePrivilege,
-                    target: this.pc >>> 0,
-                    targetPrivilege: this.privilege
-                });
-            }
+            var trapKey = (interrupt ? "interrupt-" : "exception-") + cause;
+            trapCounts[trapKey] = (trapCounts[trapKey] || 0) + 1;
+            var trapRecord = {
+                cause: cause,
+                value: value >>> 0,
+                interrupt: !!interrupt,
+                pc: beforePc,
+                privilege: beforePrivilege,
+                target: this.pc >>> 0,
+                targetPrivilege: this.privilege,
+                scause: this.csrs.scause >>> 0,
+                sepc: this.csrs.sepc >>> 0,
+                stval: this.csrs.stval >>> 0,
+                stvec: this.csrs.stvec >>> 0,
+                mcause: this.csrs.mcause >>> 0,
+                mepc: this.csrs.mepc >>> 0,
+                mtval: this.csrs.mtval >>> 0,
+                mtvec: this.csrs.mtvec >>> 0,
+                mstatus: this.csrs.mstatus >>> 0
+            };
+            lastTrap = trapRecord;
+            if (trapHistory.length < 32) trapHistory.push(trapRecord);
         };
     }
 
@@ -550,8 +563,14 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             " a1=0x" + sbiCall.returnA1.toString(16));
     }
 
+    print("===== Trap counts =====");
+    var trapCountKeys = Object.keys(trapCounts).sort();
+    if (!trapCountKeys.length) print("(no traps recorded)");
+    for (var trapCountIndex = 0; trapCountIndex < trapCountKeys.length; trapCountIndex++) {
+        var trapCountKey = trapCountKeys[trapCountIndex];
+        print(trapCountKey + "=" + trapCounts[trapCountKey]);
+    }
     print("===== Trap history (first 32) =====");
-    if (!trapHistory.length) print("(no traps recorded)");
     for (var trapIndex = 0; trapIndex < trapHistory.length; trapIndex++) {
         var trap = trapHistory[trapIndex];
         print("#" + trapIndex +
@@ -561,7 +580,34 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             " pc=0x" + trap.pc.toString(16) +
             " privilege=" + trap.privilege +
             " target=0x" + trap.target.toString(16) +
-            " targetPrivilege=" + trap.targetPrivilege);
+            " targetPrivilege=" + trap.targetPrivilege +
+            " scause=0x" + trap.scause.toString(16) +
+            " sepc=0x" + trap.sepc.toString(16) +
+            " stval=0x" + trap.stval.toString(16) +
+            " mcause=0x" + trap.mcause.toString(16) +
+            " mepc=0x" + trap.mepc.toString(16) +
+            " mtval=0x" + trap.mtval.toString(16));
+    }
+    print("===== Last trap =====");
+    if (!lastTrap) {
+        print("(no traps recorded)");
+    } else {
+        print("cause=" + lastTrap.cause +
+            " value=0x" + lastTrap.value.toString(16) +
+            " interrupt=" + lastTrap.interrupt +
+            " pc=0x" + lastTrap.pc.toString(16) +
+            " privilege=" + lastTrap.privilege +
+            " target=0x" + lastTrap.target.toString(16) +
+            " targetPrivilege=" + lastTrap.targetPrivilege);
+        print("scause=0x" + lastTrap.scause.toString(16) +
+            " sepc=0x" + lastTrap.sepc.toString(16) +
+            " stval=0x" + lastTrap.stval.toString(16) +
+            " stvec=0x" + lastTrap.stvec.toString(16));
+        print("mcause=0x" + lastTrap.mcause.toString(16) +
+            " mepc=0x" + lastTrap.mepc.toString(16) +
+            " mtval=0x" + lastTrap.mtval.toString(16) +
+            " mtvec=0x" + lastTrap.mtvec.toString(16) +
+            " mstatus=0x" + lastTrap.mstatus.toString(16));
     }
     print("===== Trap diagnostics =====");
     printCsr("scause");
