@@ -30,7 +30,7 @@ cd /d "%REPO_ROOT%"
 call mvn --batch-mode --no-transfer-progress -q -DskipTests package
 if errorlevel 1 exit /b %ERRORLEVEL%
 
-call mvn --batch-mode --no-transfer-progress -q dependency:build-classpath -DincludeScope=runtime -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk -Dmdep.outputFile="%COMPILER_CLASSPATH_FILE%"
+call mvn --batch-mode --no-transfer-progress -q dependency:build-classpath -DincludeScope=runtime -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk,org.graalvm.polyglot -Dmdep.outputFile="%COMPILER_CLASSPATH_FILE%"
 if errorlevel 1 exit /b %ERRORLEVEL%
 
 if not exist "%REPO_ROOT%\target\classes\GraalJsRunner.class" (
