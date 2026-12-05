@@ -93,29 +93,46 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         }
     });
 
-    // In diagnostic mode, distinguish legacy SBI console writes from
-    // guest MMIO writes to the 16550 UART. Both ultimately reach _uartWrite().
+    // Distinguish SBI console writes from guest UART MMIO writes.
     var serialWriteDiagnostics = {
         sbiWrites: 0,
         uartMmioWrites: 0,
-        firstWrites: []
+        registerCounts: {},
+        writes: []
     };
     var insideSbiEcall = false;
+
     if (diagnostics) {
         var originalPlatformUartWrite = machine.platform._uartWrite;
         machine.platform._uartWrite = function (register, value) {
+            var source = insideSbiEcall ? "SBI" : "UART-MMIO";
+            var key = source + ":reg" + register;
+            var vm = machine.vm;
+
+            serialWriteDiagnostics.registerCounts[key] =
+                (serialWriteDiagnostics.registerCounts[key] || 0) + 1;
+
             if (register === 0) {
-                var source = insideSbiEcall ? "SBI" : "UART-MMIO";
                 if (insideSbiEcall) serialWriteDiagnostics.sbiWrites++;
                 else serialWriteDiagnostics.uartMmioWrites++;
-                if (serialWriteDiagnostics.firstWrites.length < 64) {
-                    serialWriteDiagnostics.firstWrites.push({
-                        source: source,
-                        value: value & 255,
-                        dlab: !!(this.uart[3] & 0x80)
-                    });
-                }
             }
+
+            if (serialWriteDiagnostics.writes.length < 128) {
+                serialWriteDiagnostics.writes.push({
+                    source: source,
+                    register: register,
+                    value: value & 255,
+                    pc: vm.pc >>> 0,
+                    instruction: vm._currentRawInstruction >>> 0,
+                    dlab: !!(this.uart[3] & 0x80),
+                    lcr: this.uart[3] & 255,
+                    ier: this.uart[1] & 255,
+                    fcr: this.uartFCR & 255,
+                    dll: this.uartDLL & 255,
+                    dlm: this.uartDLM & 255
+                });
+            }
+
             return originalPlatformUartWrite.call(this, register, value);
         };
 
@@ -355,17 +372,43 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     printPageWalk(0x80400088);
     printPageWalk(0x80400000);
     print("===== Serial write diagnostics =====");
-    print("SBI UART-register-0 writes=" + serialWriteDiagnostics.sbiWrites);
-    print("16550 UART MMIO register-0 writes=" + serialWriteDiagnostics.uartMmioWrites);
-    if (!serialWriteDiagnostics.firstWrites.length) {
-        print("(no UART transmit-register writes recorded)");
+    print("SBI UART register-0 writes=" +
+        serialWriteDiagnostics.sbiWrites);
+    print("16550 UART MMIO register-0 writes=" +
+        serialWriteDiagnostics.uartMmioWrites);
+
+    print("===== UART register write counts =====");
+    var serialRegisterKeys =
+        Object.keys(serialWriteDiagnostics.registerCounts).sort();
+
+    for (var countIndex = 0;
+         countIndex < serialRegisterKeys.length;
+         countIndex++) {
+        var countKey = serialRegisterKeys[countIndex];
+        print(countKey + "=" +
+            serialWriteDiagnostics.registerCounts[countKey]);
     }
-    for (var serialIndex = 0; serialIndex < serialWriteDiagnostics.firstWrites.length; serialIndex++) {
-        var serialWrite = serialWriteDiagnostics.firstWrites[serialIndex];
-        print("#" + serialIndex + " source=" + serialWrite.source +
-            " value=0x" + ("0" + serialWrite.value.toString(16)).slice(-2) +
-            " (" + serialWrite.value + ")" +
-            " DLAB=" + serialWrite.dlab);
+
+    print("===== First UART register writes =====");
+
+    for (var serialIndex = 0;
+         serialIndex < serialWriteDiagnostics.writes.length;
+         serialIndex++) {
+        var serialWrite = serialWriteDiagnostics.writes[serialIndex];
+
+        print("#" + serialIndex +
+            " source=" + serialWrite.source +
+            " reg=" + serialWrite.register +
+            " value=0x" +
+            ("0" + serialWrite.value.toString(16)).slice(-2) +
+            " PC=0x" + serialWrite.pc.toString(16) +
+            " ins=0x" + serialWrite.instruction.toString(16) +
+            " DLAB=" + serialWrite.dlab +
+            " LCR=0x" + serialWrite.lcr.toString(16) +
+            " IER=0x" + serialWrite.ier.toString(16) +
+            " FCR=0x" + serialWrite.fcr.toString(16) +
+            " DLL=0x" + serialWrite.dll.toString(16) +
+            " DLM=0x" + serialWrite.dlm.toString(16));
     }
     print("===== Linux serial output =====");
     if (serialOutput.length) print(serialOutput);
