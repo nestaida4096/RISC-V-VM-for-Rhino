@@ -283,6 +283,7 @@
         this._refreshInterrupts(refreshPlic);
     };
     Platform.prototype.loadBytes = function (address, bytes) {
+        if (this.vm.loadBytes) return this.vm.loadBytes(address, bytes);
         var i;
         for (i = 0; i < bytes.length; i++) this.vm.store8(u32(address + i), bytes[i]);
         return u32(address + bytes.length);
