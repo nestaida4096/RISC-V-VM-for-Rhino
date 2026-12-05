@@ -1,2 +1,5 @@
-# Locally provisioned Rhino runtime
+# Locally provisioned runtimes
 .runtime/
+
+# Maven build output
+/target/

@@ -1,0 +1,139 @@
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.HostAccess;
+import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.Value;
+import org.graalvm.polyglot.proxy.ProxyArray;
+import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.graalvm.polyglot.proxy.ProxyObject;
+
+/**
+ * Minimal Java host for the repository's runtime-neutral JavaScript scripts.
+ *
+ * Guest JavaScript receives only load(), print(), arguments, and a narrow host
+ * object for monotonic timing and binary file reads. It cannot look up Java
+ * classes or perform unrestricted host I/O.
+ */
+public final class GraalJsRunner {
+    private GraalJsRunner() {
+    }
+
+    public static void main(String[] commandLine) {
+        try (Context context = createContext()) {
+            installBindings(context, commandLine);
+            if (commandLine.length == 0) {
+                runInteractive(context);
+            } else {
+                evaluateFile(context, Path.of(commandLine[0]));
+            }
+        } catch (Exception error) {
+            System.err.println("ERROR: " + error.getMessage());
+            error.printStackTrace(System.err);
+            System.exit(1);
+        }
+    }
+
+    private static Context createContext() {
+        HostAccess restrictedHostAccess = HostAccess.newBuilder(HostAccess.NONE)
+            .allowArrayAccess(true)
+            .build();
+
+        return Context.newBuilder("js")
+            .allowHostAccess(restrictedHostAccess)
+            .allowHostClassLookup(className -> false)
+            .allowIO(false)
+            .build();
+    }
+
+    private static void installBindings(Context context, String[] commandLine) {
+        Value bindings = context.getBindings("js");
+        String[] scriptArguments = new String[Math.max(0, commandLine.length - 1)];
+        if (scriptArguments.length > 0) {
+            System.arraycopy(commandLine, 1, scriptArguments, 0, scriptArguments.length);
+        }
+
+        bindings.putMember("arguments", ProxyArray.fromArray((Object[]) scriptArguments));
+        bindings.putMember("print", (ProxyExecutable) values -> {
+            StringBuilder line = new StringBuilder();
+            for (int index = 0; index < values.length; index++) {
+                if (index > 0) {
+                    line.append(' ');
+                }
+                line.append(values[index].isNull() ? "null" : values[index].toString());
+            }
+            System.out.println(line);
+            return null;
+        });
+        bindings.putMember("load", (ProxyExecutable) values -> {
+            if (values.length != 1) {
+                throw new IllegalArgumentException("load() expects exactly one script path");
+            }
+            evaluateFile(context, Path.of(values[0].asString()));
+            return null;
+        });
+
+        Map<String, Object> hostMembers = new LinkedHashMap<>();
+        hostMembers.put("nanoTime", (ProxyExecutable) values ->
+            (double) System.nanoTime());
+        hostMembers.put("absolutePath", (ProxyExecutable) values -> {
+            requireOneArgument(values, "absolutePath");
+            return Path.of(values[0].asString()).toAbsolutePath().normalize().toString();
+        });
+        hostMembers.put("readBinary", (ProxyExecutable) values -> {
+            requireOneArgument(values, "readBinary");
+            Path path = Path.of(values[0].asString()).toAbsolutePath().normalize();
+            if (!Files.isRegularFile(path)) {
+                throw new IllegalArgumentException("File not found: " + path);
+            }
+            byte[] bytes = Files.readAllBytes(path);
+            if (bytes.length == 0) {
+                throw new IllegalArgumentException("File is empty: " + path);
+            }
+            return bytes;
+        });
+        bindings.putMember("host", ProxyObject.fromMap(hostMembers));
+    }
+
+    private static void requireOneArgument(Value[] values, String methodName) {
+        if (values.length != 1) {
+            throw new IllegalArgumentException(methodName + "() expects exactly one argument");
+        }
+    }
+
+    private static void evaluateFile(Context context, Path scriptPath) throws IOException {
+        Path absolutePath = scriptPath.toAbsolutePath().normalize();
+        if (!Files.isRegularFile(absolutePath)) {
+            throw new IllegalArgumentException("Script not found: " + absolutePath);
+        }
+        Source source = Source.newBuilder("js", absolutePath.toFile())
+            .name(absolutePath.toString())
+            .build();
+        context.eval(source);
+    }
+
+    private static void runInteractive(Context context) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+        System.out.println("GraalJS interactive shell. Enter JavaScript expressions; Ctrl+D to exit.");
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            try {
+                Value result = context.eval("js", line);
+                if (result != null && !result.isNull() && !result.isHostObject()) {
+                    System.out.println(result);
+                }
+            } catch (Exception error) {
+                System.err.println(error);
+            }
+        }
+    }
+}

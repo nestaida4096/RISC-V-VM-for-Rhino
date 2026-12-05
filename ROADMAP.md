@@ -25,24 +25,27 @@ The current implementation is a JavaScript RISC-V VM executed by Rhino. Option 2
 
 #### Migration scope
 
-The initial repository audit found that the seven VM modules under `src/` use ES5 JavaScript and do not directly reference Rhino APIs, `java.*`, Node.js APIs, or third-party libraries. The VM core is therefore intended to remain unchanged during the initial runtime migration.
+The initial repository audit found that the seven VM modules under \`src/\` use ES5 JavaScript and do not directly reference Rhino APIs, \`java.*\`, Node.js APIs, or third-party libraries. The VM core is therefore intended to remain unchanged during the initial runtime migration.
 
 The runtime-specific boundary is concentrated in the host tooling:
 
-- `tools/run-rhino.sh` and `tools/run-rhino.bat` launch the Rhino shell.
-- `tools/setup-rhino.sh` and `tools/setup-rhino.bat` provision `rhino-all`.
-- `tools/boot-linux.js` uses Rhino shell globals (`load`, `print`, and command-line `arguments`) and Java interop for file reads and monotonic timing.
+- \`tools/run-rhino.sh\` and \`tools/run-rhino.bat\` retain the Rhino reference runtime.
+- \`tools/setup-rhino.sh\` and \`tools/setup-rhino.bat\` provision \`rhino-all\`.
+- \`tools/GraalJsRunner.java\` embeds GraalJS through the Polyglot \`Context\` API.
+- \`tools/run-graaljs.sh\` and \`tools/run-graaljs.bat\` launch the Java host.
+- \`tools/boot-linux.js\` uses a narrow \`host\` bridge for binary reads and monotonic timing under GraalJS, while retaining its Rhino fallback.
+- \`pom.xml\` pins GraalJS Community and the Polyglot API to 23.1.2 for the Java 21 baseline.
 
-Replace this boundary with a GraalJS host launcher and a narrow host bridge for script loading, arguments, output, binary file access, and monotonic timing. Avoid granting unrestricted host access to guest JavaScript when a limited bridge is sufficient. Keep Linux and Windows launch paths equivalent. The exact GraalJS artifact/version and launcher packaging are implementation decisions to verify before pinning dependencies.
+The GraalJS context permits array access for efficient binary image transfer, but does not permit arbitrary Java class lookup or guest-controlled host I/O. The host bridge exposes only script loading, arguments, output, binary file reads, absolute paths, and monotonic timing.
 
-#### Migration sequence and acceptance criteria
+#### Migration progress
 
-1. Preserve the existing Rhino launcher and scripts as the reference implementation until GraalJS parity is demonstrated.
-2. Add the GraalJS runtime and host launcher without changing VM instruction or device semantics.
-3. Run the existing smoke and integration tests under both runtimes, using identical test inputs.
-4. Compare the same RV32 Linux kernel and initramfs, confirming the serial output reaches the BusyBox shell prompt under GraalJS.
-5. Benchmark equal instruction budgets and guest workloads. Record runtime startup, image loading/preparation, instruction execution time, peak/steady memory use, and warm-up behavior separately.
-6. Keep the migration only if compatibility is preserved; report measured performance rather than assuming JIT guarantees a speedup.
+1. **Runtime dependency selection — implemented.** GraalJS Community 23.1.2 and Polyglot API 23.1.2 are pinned in \`pom.xml\`.
+2. **Java host launcher — implemented.** \`GraalJsRunner.java\` supplies the compatibility globals and restricted host bridge.
+3. **Linux and Windows launchers — implemented.** Separate GraalJS setup, run, and cross-runtime test scripts are provided; the original Rhino launchers remain intact.
+4. **Existing smoke/integration tests — runner provided; execution pending.** \`tools/test-runtimes.sh\` and \`.bat\` run the existing three tests under both runtimes with identical inputs. The tests must be executed on a machine with JDK 21+ and Maven 3.8+ before this step can be marked passed.
+5. **Linux boot parity — pending.** Use the same RV32 Linux kernel and initramfs and confirm that GraalJS reaches the BusyBox shell prompt.
+6. **Performance comparison — pending.** Benchmark equal instruction budgets and guest workloads. Record runtime startup, image loading/preparation, instruction execution time, peak/steady memory use, and warm-up behavior separately.
 
 Do not combine this migration with the Java VM rewrite, RV64 support, new devices, or unrelated emulator changes.
 

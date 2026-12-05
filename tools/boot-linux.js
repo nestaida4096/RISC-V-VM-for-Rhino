@@ -2,45 +2,53 @@
  * Load a locally built RV32 Linux Image and initramfs, prepare the guest,
  * transfer the CPU state to the kernel entry point, and run a bounded slice.
  *
- * Run from the repository root:
- *   tools\\run-rhino.bat tools\\boot-linux.js
- *   tools\\run-rhino.bat tools\\boot-linux.js dist\\rv32-linux\\Image dist\\rv32-linux\\initramfs.cpio.gz 1000000
- *   Add --diagnostics after the instruction budget for detailed post-run diagnostics.
- *
- * Rhino provides Java interop only at this host boundary for file access.
+ * This script runs on both the Rhino reference launcher and the GraalJS host.
  * The emulator modules themselves remain pure ES5 JavaScript.
  *
- * Rhino's shell exposes command-line parameters through the top-level
- * 'arguments' variable. Capture it before entering this IIFE so the function's
- * own empty arguments object does not hide the script parameters.
+ * Capture the shell-provided arguments before entering this IIFE. The host
+ * launchers expose the same arguments array for runtime parity.
  */
 var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
 
 (function () {
     "use strict";
 
-    // Timings inside this script start after the Rhino JVM has launched.
+    var hostBridge = (typeof host !== "undefined") ? host : null;
+
+    function nanoTime() {
+        return hostBridge ? hostBridge.nanoTime() : java.lang.System.nanoTime();
+    }
+
+    // Timings inside this script start after the JVM and runtime have launched.
     // The outer command timer is required to include JVM startup.
-    var scriptStartNanos = java.lang.System.nanoTime();
+    var scriptStartNanos = nanoTime();
     var phaseStartNanos = scriptStartNanos;
     var timing = {};
 
     function finishPhase(name) {
-        var now = java.lang.System.nanoTime();
+        var now = nanoTime();
         timing[name] = (now - phaseStartNanos) / 1000000000.0;
         phaseStartNanos = now;
     }
 
     function readBinary(path, label) {
-        var file = new java.io.File(path);
-        if (!file.isFile()) {
-            throw new Error(label + " not found: " + file.getAbsolutePath());
+        var bytes;
+        var absolutePath;
+        if (hostBridge) {
+            bytes = hostBridge.readBinary(path);
+            absolutePath = hostBridge.absolutePath(path);
+        } else {
+            var file = new java.io.File(path);
+            if (!file.isFile()) {
+                throw new Error(label + " not found: " + file.getAbsolutePath());
+            }
+            bytes = java.nio.file.Files.readAllBytes(file.toPath());
+            absolutePath = file.getAbsolutePath();
         }
-        var bytes = java.nio.file.Files.readAllBytes(file.toPath());
         if (!bytes || bytes.length === 0) {
-            throw new Error(label + " is empty: " + file.getAbsolutePath());
+            throw new Error(label + " is empty: " + absolutePath);
         }
-        print("INFO: " + label + ": " + file.getAbsolutePath() +
+        print("INFO: " + label + ": " + absolutePath +
             " (" + bytes.length + " bytes)");
         return bytes;
     }
@@ -152,13 +160,13 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     }
 
     // Guest execution and its timing must run regardless of diagnostics.
-    var runStartNanos = java.lang.System.nanoTime();
+    var runStartNanos = nanoTime();
     var result = machine.run(maxSteps);
-    var runElapsed = (java.lang.System.nanoTime() - runStartNanos) / 1000000000.0;
+    var runElapsed = (nanoTime() - runStartNanos) / 1000000000.0;
     timing.instructionExecution = runElapsed;
 
     var scriptElapsed =
-        (java.lang.System.nanoTime() - scriptStartNanos) / 1000000000.0;
+        (nanoTime() - scriptStartNanos) / 1000000000.0;
     print("===== Wall-clock breakdown (JVM startup excluded) =====");
     print("moduleLoad=" + timing.moduleLoad.toFixed(3) + " sec");
     print("imageRead=" + timing.imageRead.toFixed(3) + " sec");

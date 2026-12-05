@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+#
+# Build the Java host and provision the pinned GraalJS Community runtime.
+#
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+
+command -v java >/dev/null 2>&1 || {
+    printf '[graaljs] ERROR: Java 21 or newer is required.\n' >&2
+    exit 1
+}
+command -v mvn >/dev/null 2>&1 || {
+    printf '[graaljs] ERROR: Maven 3.8 or newer is required to resolve the pinned runtime dependencies.\n' >&2
+    exit 1
+}
+
+JAVA_SPEC_VERSION="$(java -XshowSettings:properties -version 2>&1 \
+    | awk -F'= ' '/java.specification.version/ { print $2; exit }')"
+if [[ ! "${JAVA_SPEC_VERSION}" =~ ^[0-9]+$ ]] || (( JAVA_SPEC_VERSION < 21 )); then
+    printf '[graaljs] ERROR: Java 21 or newer is required (detected: %s).\n' \
+        "${JAVA_SPEC_VERSION:-unknown}" >&2
+    exit 1
+fi
+
+printf '[graaljs] Java: '
+java -version 2>&1 | head -n 1
+printf '[graaljs] Maven: '
+mvn -version 2>&1 | head -n 1
+
+cd "${REPO_ROOT}"
+mvn --batch-mode --no-transfer-progress -q \
+    -DskipTests \
+    package
+
+[[ -f "${REPO_ROOT}/target/classes/GraalJsRunner.class" ]] || {
+    printf '[graaljs] ERROR: GraalJsRunner.class was not generated.\n' >&2
+    exit 1
+}
+[[ -d "${REPO_ROOT}/target/graaljs/lib" ]] || {
+    printf '[graaljs] ERROR: GraalJS runtime dependencies were not copied.\n' >&2
+    exit 1
+}
+
+printf '[graaljs] Runtime ready: %s\n' "${REPO_ROOT}/target/graaljs/lib"
