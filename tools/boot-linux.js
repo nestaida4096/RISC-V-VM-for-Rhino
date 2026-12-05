@@ -162,6 +162,13 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     }
     function printPageWalk(virtualAddress) {
         var satp = machine.vm.csrs.satp >>> 0;
+        // Early instruction budgets may stop before Linux enables Sv32.
+        // In that state satp=0 and VPN-derived offsets are not physical page-table addresses.
+        if ((satp >>> 31) !== 1) {
+            print("===== Sv32 page-walk diagnostic =====");
+            print("skipped: Sv32 is not enabled (satp=0x" + satp.toString(16) + ")");
+            return;
+        }
         var rootPpn = satp & 0x003fffff;
         var vpn1 = (virtualAddress >>> 22) & 1023;
         var vpn0 = (virtualAddress >>> 12) & 1023;
