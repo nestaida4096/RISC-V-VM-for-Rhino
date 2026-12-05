@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 #
-# Build the Java host and provision the pinned GraalJS Community runtime.
+# Build the Java host and provision the pinned GraalJS runtime and compiler.
 #
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+COMPILER_CLASSPATH_FILE="${REPO_ROOT}/target/graaljs/compiler-classpath.txt"
 
 command -v java >/dev/null 2>&1 || {
     printf '[graaljs] ERROR: Java 21 or newer is required.\n' >&2
@@ -34,6 +35,12 @@ mvn --batch-mode --no-transfer-progress -q \
     -DskipTests \
     package
 
+mvn --batch-mode --no-transfer-progress -q \
+    dependency:build-classpath \
+    -DincludeScope=runtime \
+    -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk \
+    -Dmdep.outputFile="${COMPILER_CLASSPATH_FILE}"
+
 [[ -f "${REPO_ROOT}/target/classes/GraalJsRunner.class" ]] || {
     printf '[graaljs] ERROR: GraalJsRunner.class was not generated.\n' >&2
     exit 1
@@ -42,5 +49,10 @@ mvn --batch-mode --no-transfer-progress -q \
     printf '[graaljs] ERROR: GraalJS runtime dependencies were not copied.\n' >&2
     exit 1
 }
+[[ -s "${COMPILER_CLASSPATH_FILE}" ]] || {
+    printf '[graaljs] ERROR: Graal compiler module path was not generated.\n' >&2
+    exit 1
+}
 
 printf '[graaljs] Runtime ready: %s\n' "${REPO_ROOT}/target/graaljs/lib"
+printf '[graaljs] Compiler module path ready: %s\n' "${COMPILER_CLASSPATH_FILE}"
