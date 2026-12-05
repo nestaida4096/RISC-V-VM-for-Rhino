@@ -214,7 +214,7 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             if (this.steps >= nextProgressStep) {
                 var now = nanoTime();
                 var elapsed = (now - progressStartNanos) / 1000000000.0;
-                print("\\n===== Linux execution progress =====");
+                print("\n===== Linux execution progress =====");
                 print("steps=" + this.steps + "/" + maxSteps +
                     " pc=0x" + (this.pc >>> 0).toString(16) +
                     " privilege=" + this.privilege +
