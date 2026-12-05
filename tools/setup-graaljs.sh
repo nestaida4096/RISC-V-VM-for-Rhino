@@ -38,7 +38,7 @@ mvn --batch-mode --no-transfer-progress -q \
 mvn --batch-mode --no-transfer-progress -q \
     dependency:build-classpath \
     -DincludeScope=runtime \
-    -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk \
+    -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk,org.graalvm.polyglot \
     -Dmdep.outputFile="${COMPILER_CLASSPATH_FILE}"
 
 [[ -f "${REPO_ROOT}/target/classes/GraalJsRunner.class" ]] || {
