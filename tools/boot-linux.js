@@ -245,6 +245,35 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     function printRegister(name, index) {
         print(name + "=0x" + (machine.vm.regs[index] >>> 0).toString(16));
     }
+
+    // Capture sort_r() stack frame to identify its caller.
+    print("===== sort_r stack diagnostics =====");
+
+    var stackPointer = machine.vm.regs[2] >>> 0;
+    var returnAddress = machine.vm.regs[1] >>> 0;
+    var framePointer = machine.vm.regs[8] >>> 0;
+    var savedRaVirtual = (stackPointer + 92) >>> 0;
+
+    print("sp (x2)=0x" + stackPointer.toString(16));
+    print("ra (x1)=0x" + returnAddress.toString(16));
+    print("s0 (x8)=0x" + framePointer.toString(16));
+    print("saved ra virtual=0x" + savedRaVirtual.toString(16));
+    print("expected s0=0x" + ((stackPointer + 96) >>> 0).toString(16));
+
+    try {
+        var savedRaPhysical =
+            machine.vm.translateAddress(savedRaVirtual, "load");
+
+        var savedRa =
+            rawPhysicalRead32(savedRaPhysical) >>> 0;
+
+        print("saved ra physical=0x" +
+            savedRaPhysical.toString(16));
+        print("saved ra value=0x" +
+            savedRa.toString(16));
+    } catch (stackError) {
+        print("stack read failed: " + stackError);
+    }
     printRegister("s1 (x9)", 9);
     printRegister("s2 (x18)", 18);
     printRegister("s3 (x19)", 19);
