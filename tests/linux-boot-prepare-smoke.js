@@ -32,6 +32,15 @@ assertEqual(machine.vm.load8(0x80400000), 0x13, "kernel first byte loaded");
 assertEqual(machine.vm.load8(0x80400003), 0x00, "kernel last byte loaded");
 assertEqual(machine.vm.load8(0x84000000), 0x1f, "initrd first byte loaded");
 assertEqual(machine.vm.load8(0x84000003), 0x00, "initrd last byte loaded");
+
+/* Bulk-copy regression: signed source bytes and a RAM page boundary. */
+var bulkAddress = 0x80000ffe;
+var bulkBytes = [0x80, 0xff, 0x7f, 0x00, 0x55];
+machine.vm.loadBytes(bulkAddress, bulkBytes);
+assertEqual(machine.vm.load8(bulkAddress), 0x80, "bulk copy masks signed byte");
+assertEqual(machine.vm.load8(bulkAddress + 1), 0xff, "bulk copy preserves 0xff");
+assertEqual(machine.vm.load8(bulkAddress + 2), 0x7f, "bulk copy crosses page boundary");
+assertEqual(machine.vm.load8(bulkAddress + 4), 0x55, "bulk copy final byte");
 assertEqual(boot.entry, 0x80400000, "kernel entry");
 assertEqual(machine.vm.pc, 0x80400000, "program counter handoff");
 assertEqual(machine.vm.privilege, 1, "supervisor privilege handoff");
