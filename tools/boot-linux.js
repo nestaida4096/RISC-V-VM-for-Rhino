@@ -176,7 +176,9 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
                 mepc: this.csrs.mepc >>> 0,
                 mtval: this.csrs.mtval >>> 0,
                 mtvec: this.csrs.mtvec >>> 0,
-                mstatus: this.csrs.mstatus >>> 0
+                mstatus: this.csrs.mstatus >>> 0,
+                sscratch: this.csrs.sscratch >>> 0,
+                registers: this.regs.slice(0)
             };
             lastTrap = trapRecord;
             if (trapHistory.length < 32) trapHistory.push(trapRecord);
@@ -607,7 +609,19 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             " mepc=0x" + lastTrap.mepc.toString(16) +
             " mtval=0x" + lastTrap.mtval.toString(16) +
             " mtvec=0x" + lastTrap.mtvec.toString(16) +
-            " mstatus=0x" + lastTrap.mstatus.toString(16));
+            " mstatus=0x" + lastTrap.mstatus.toString(16) +
+            " sscratch=0x" + lastTrap.sscratch.toString(16));
+        print("===== Registers at last trap =====");
+        var trapRegisterNames = [
+            "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2",
+            "s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5",
+            "a6", "a7", "s2", "s3", "s4", "s5", "s6", "s7",
+            "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6"
+        ];
+        for (var trapRegIndex = 1; trapRegIndex < lastTrap.registers.length; trapRegIndex++) {
+            print(trapRegisterNames[trapRegIndex] + " (x" + trapRegIndex +
+                ")=0x" + (lastTrap.registers[trapRegIndex] >>> 0).toString(16));
+        }
     }
     print("===== Trap diagnostics =====");
     printCsr("scause");
