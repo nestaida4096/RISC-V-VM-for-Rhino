@@ -367,6 +367,16 @@
             break;
         case 0x03: // Loads
             address = (a + immI) >>> 0;
+            if ((pc >>> 0) === 0xc088fa74) {
+                this._lastLoadTrace = {
+                    pc: pc >>> 0,
+                    instruction: ins >>> 0,
+                    rs1: rs1,
+                    base: a >>> 0,
+                    immediate: immI,
+                    address: address >>> 0
+                };
+            }
             if (funct3 === 0) value = this._sign(this.load8(address), 8);       // LB
             else if (funct3 === 1) value = this._sign(this.load16(address), 16);// LH
             else if (funct3 === 2) value = this.load32(address);                // LW
