@@ -56,13 +56,15 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     var args = scriptArguments;
     var kernelPath = args.length > 0 ? String(args[0]) : "dist/rv32-linux/Image";
     var initrdPath = args.length > 1 ? String(args[1]) : "dist/rv32-linux/initramfs.cpio.gz";
-    var maxSteps = args.length > 2 ? parseInt(args[2], 10) : 100000;
+    var interactive = args.length > 2 && String(args[2]) === "--interactive";
+    var maxSteps = args.length > 2 && !interactive ? parseInt(args[2], 10) : 100000;
     var diagnostics = args.length > 3 && String(args[3]) === "--diagnostics";
-    if (!isFinite(maxSteps) || maxSteps < 1 || Math.floor(maxSteps) !== maxSteps) {
+    if (!interactive && (!isFinite(maxSteps) || maxSteps < 1 || Math.floor(maxSteps) !== maxSteps)) {
         throw new Error("Instruction budget must be a positive integer");
     }
     print("INFO: received " + args.length + " script arguments");
-    print("INFO: instruction budget=" + maxSteps);
+    print("INFO: execution mode=" + (interactive ? "interactive (unlimited)" : "bounded"));
+    if (!interactive) print("INFO: instruction budget=" + maxSteps);
     print("INFO: diagnostics=" + (diagnostics ? "enabled" : "disabled"));
 
     load("src/rv32.js");
@@ -85,6 +87,9 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         clockHz: 10000000,
         onOutput: function (character) {
             serialOutput += character;
+            if (hostBridge && typeof hostBridge.writeSerial === "function") {
+                hostBridge.writeSerial(character);
+            }
         }
     });
 
@@ -159,9 +164,33 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
 
     }
 
-    // Guest execution and its timing must run regardless of diagnostics.
+    // Run in bounded slices so host input is polled while the guest is active.
+    // Interactive mode repeats slices until the guest halts or requests shutdown.
     var runStartNanos = nanoTime();
-    var result = machine.run(maxSteps);
+    var result = null;
+    var executedSteps = 0;
+    var batchSize = 100000;
+    var continueRunning = true;
+    while (continueRunning) {
+        if (hostBridge && typeof hostBridge.readInput === "function") {
+            var pendingInput = hostBridge.readInput();
+            if (pendingInput) machine.pushConsoleInput(String(pendingInput));
+        }
+
+        var sliceSize = interactive ? batchSize :
+            Math.min(batchSize, maxSteps - executedSteps);
+        if (sliceSize <= 0) break;
+        result = machine.run(sliceSize);
+        executedSteps += result.steps;
+
+        if (result.halted || result.shutdown) {
+            continueRunning = false;
+        } else if (!interactive && executedSteps >= maxSteps) {
+            continueRunning = false;
+        }
+    }
+    if (!result) result = machine.getStatus();
+    result.steps = executedSteps;
     var runElapsed = (nanoTime() - runStartNanos) / 1000000000.0;
     timing.instructionExecution = runElapsed;
 
@@ -179,8 +208,12 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     // Always expose both its byte-independent JS character count and captured text.
     print("===== Linux serial output =====");
     print("characters=" + serialOutput.length);
-    if (serialOutput.length) print(serialOutput);
-    else print("(no serial output captured)");
+    if (serialOutput.length && (!hostBridge ||
+        typeof hostBridge.writeSerial !== "function")) {
+        print(serialOutput);
+    } else if (!serialOutput.length) {
+        print("(no serial output captured)");
+    }
 
     if (diagnostics) {
     // Read page-table entries through the raw RAM backing store. These reads
