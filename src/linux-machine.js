@@ -114,6 +114,7 @@
             var dtb = { address: dtbAddress, size: dtbBytes.length };
             sbi.shutdown = false;
             sbi.shutdownReason = 0;
+            sbi.resetType = 0;
             sbi.consoleInput = [];
             platform.bootLinux(kernelAddress, dtbAddress, initrdStart, initrdEnd);
             return {
@@ -137,6 +138,7 @@
             result.mtime = platform.mtime;
             result.shutdown = sbi.shutdown;
             result.shutdownReason = sbi.shutdownReason;
+            result.resetType = sbi.resetType;
             return result;
         };
         machine.getStatus = function () {
@@ -148,7 +150,8 @@
                 mtime: platform.mtime,
                 output: vm.output,
                 shutdown: sbi.shutdown,
-                shutdownReason: sbi.shutdownReason
+                shutdownReason: sbi.shutdownReason,
+                resetType: sbi.resetType
             };
         };
         machine.pushConsoleInput = function (text) {
