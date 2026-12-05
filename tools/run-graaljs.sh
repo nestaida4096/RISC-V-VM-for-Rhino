@@ -13,7 +13,7 @@ bash "${SCRIPT_DIR}/setup-graaljs.sh" >/dev/null
     printf '[graaljs] ERROR: Graal compiler module path is missing.\n' >&2
     exit 1
 }
-IFS= read -r COMPILER_MODULE_PATH < "${COMPILER_CLASSPATH_FILE}"
+COMPILER_MODULE_PATH="$(< "${COMPILER_CLASSPATH_FILE}")"
 [[ -n "${COMPILER_MODULE_PATH}" ]] || {
     printf '[graaljs] ERROR: Graal compiler module path is empty.\n' >&2
     exit 1
