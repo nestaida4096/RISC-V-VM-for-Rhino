@@ -85,6 +85,11 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         clockHz: 10000000,
         onOutput: function (character) {
             serialOutput += character;
+            // Forward guest UART output immediately instead of waiting until
+            // machine.run() returns. Flush so long instruction slices remain
+            // observable while the guest is running.
+            java.lang.System.out.print(character);
+            java.lang.System.out.flush();
         }
     });
 
