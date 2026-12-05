@@ -274,6 +274,57 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         print(name + "=0x" + (machine.vm.regs[index] >>> 0).toString(16));
     }
 
+    // If execution stops inside inflate_fast(), unwind its caller frames.
+    // inflate_fast()'s s0 is the caller's stack pointer (zlib_inflate's sp).
+    // zlib_inflate() stores its saved ra at s0+76 and its caller's s0 at s0+72.
+    // That caller frame is gunzip() for the initramfs gzip path.
+    var inflateFastPc = result.pc >>> 0;
+    if (inflateFastPc >= 0xc03a7422 && inflateFastPc < 0xc03a795e) {
+        print("===== inflate_fast live registers =====");
+        printRegister("ra (x1)", 1);
+        printRegister("sp (x2)", 2);
+        printRegister("s0 (x8) inflate_fast frame pointer", 8);
+        printRegister("s1 (x9)", 9);
+        printRegister("s2 (x18)", 18);
+        printRegister("s3 (x19)", 19);
+        printRegister("s4 (x20)", 20);
+        printRegister("s5 (x21)", 21);
+        printRegister("s6 (x22)", 22);
+        printRegister("s7 (x23)", 23);
+        printRegister("s8 (x24)", 24);
+        printRegister("s9 (x25)", 25);
+        printRegister("s10 (x26)", 26);
+        printRegister("s11 (x27)", 27);
+
+        try {
+            function readVirtual32(address) {
+                var physical = machine.vm.translateAddress(address >>> 0, "load");
+                return rawPhysicalRead32(physical) >>> 0;
+            }
+
+            var inflateFastFramePointer = machine.vm.regs[8] >>> 0;
+            var zlibSavedRaAddress = (inflateFastFramePointer + 76) >>> 0;
+            var zlibSavedS0Address = (inflateFastFramePointer + 72) >>> 0;
+            var zlibCallerReturnAddress = readVirtual32(zlibSavedRaAddress);
+            var gunzipFramePointer = readVirtual32(zlibSavedS0Address);
+            var gunzipSavedRaAddress = (gunzipFramePointer - 4) >>> 0;
+            var gunzipCallerReturnAddress = readVirtual32(gunzipSavedRaAddress);
+
+            print("zlib_inflate saved ra slot=0x" +
+                zlibSavedRaAddress.toString(16));
+            print("zlib_inflate caller return address=0x" +
+                zlibCallerReturnAddress.toString(16));
+            print("gunzip frame pointer=0x" +
+                gunzipFramePointer.toString(16));
+            print("gunzip saved ra slot=0x" +
+                gunzipSavedRaAddress.toString(16));
+            print("gunzip caller return address=0x" +
+                gunzipCallerReturnAddress.toString(16));
+        } catch (inflateStackError) {
+            print("inflate_fast stack read failed: " + inflateStackError);
+        }
+    }
+
     // Capture sort_r() stack frame to identify its caller.
     print("===== sort_r stack diagnostics =====");
 
