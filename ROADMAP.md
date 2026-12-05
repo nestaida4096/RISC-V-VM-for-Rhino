@@ -25,25 +25,25 @@ The current implementation is a JavaScript RISC-V VM executed by Rhino. Option 2
 
 #### Migration scope
 
-The initial repository audit found that the seven VM modules under \`src/\` use ES5 JavaScript and do not directly reference Rhino APIs, \`java.*\`, Node.js APIs, or third-party libraries. The VM core is therefore intended to remain unchanged during the initial runtime migration.
+The initial repository audit found that the seven VM modules under `src/` use ES5 JavaScript and do not directly reference Rhino APIs, `java.*`, Node.js APIs, or third-party libraries. The VM core is therefore intended to remain unchanged during the initial runtime migration.
 
 The runtime-specific boundary is concentrated in the host tooling:
 
-- \`tools/run-rhino.sh\` and \`tools/run-rhino.bat\` retain the Rhino reference runtime.
-- \`tools/setup-rhino.sh\` and \`tools/setup-rhino.bat\` provision \`rhino-all\`.
-- \`tools/GraalJsRunner.java\` embeds GraalJS through the Polyglot \`Context\` API.
-- \`tools/run-graaljs.sh\` and \`tools/run-graaljs.bat\` launch the Java host.
-- \`tools/boot-linux.js\` uses a narrow \`host\` bridge for binary reads and monotonic timing under GraalJS, while retaining its Rhino fallback.
-- \`pom.xml\` pins GraalJS Community and the Polyglot API to 23.1.2 for the Java 21 baseline.
+- `tools/run-rhino.sh` and `tools/run-rhino.bat` retain the Rhino reference runtime.
+- `tools/setup-rhino.sh` and `tools/setup-rhino.bat` provision `rhino-all`.
+- `tools/GraalJsRunner.java` embeds GraalJS through the Polyglot `Context` API.
+- `tools/run-graaljs.sh` and `tools/run-graaljs.bat` launch the Java host.
+- `tools/boot-linux.js` uses a narrow `host` bridge for binary reads and monotonic timing under GraalJS, while retaining its Rhino fallback.
+- `pom.xml` pins GraalJS Community and the Polyglot API to 23.1.2 for the Java 21 baseline.
 
 The GraalJS context permits array access for efficient binary image transfer, but does not permit arbitrary Java class lookup or guest-controlled host I/O. The host bridge exposes only script loading, arguments, output, binary file reads, absolute paths, and monotonic timing.
 
 #### Migration progress
 
-1. **Runtime dependency selection — implemented.** GraalJS Community 23.1.2 and Polyglot API 23.1.2 are pinned in \`pom.xml\`.
-2. **Java host launcher — implemented.** \`GraalJsRunner.java\` supplies the compatibility globals and restricted host bridge.
+1. **Runtime dependency selection — implemented.** GraalJS Community 23.1.2 and Polyglot API 23.1.2 are pinned in `pom.xml`.
+2. **Java host launcher — implemented.** `GraalJsRunner.java` supplies the compatibility globals and restricted host bridge.
 3. **Linux and Windows launchers — implemented.** Separate GraalJS setup, run, and cross-runtime test scripts are provided; the original Rhino launchers remain intact.
-4. **Existing smoke/integration tests — runner provided; execution pending.** \`tools/test-runtimes.sh\` and \`.bat\` run the existing three tests under both runtimes with identical inputs. The tests must be executed on a machine with JDK 21+ and Maven 3.8+ before this step can be marked passed.
+4. **Existing smoke/integration tests — runner provided; execution pending.** `tools/test-runtimes.sh` and `.bat` run the existing three tests under both runtimes with identical inputs. The tests must be executed on a machine with JDK 21+ and Maven 3.8+ before this step can be marked passed.
 5. **Linux boot parity — pending.** Use the same RV32 Linux kernel and initramfs and confirm that GraalJS reaches the BusyBox shell prompt.
 6. **Performance comparison — pending.** Benchmark equal instruction budgets and guest workloads. Record runtime startup, image loading/preparation, instruction execution time, peak/steady memory use, and warm-up behavior separately.
 
