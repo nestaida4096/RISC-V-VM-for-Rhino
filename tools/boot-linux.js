@@ -202,6 +202,32 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     }
 
     // Guest execution and its timing must run regardless of diagnostics.
+    // In diagnostic mode, report bounded progress while the synchronous VM
+    // run loop is still executing (rather than only after machine.run returns).
+    var progressInterval = 10000000;
+    var nextProgressStep = progressInterval;
+    var progressStartNanos = nanoTime();
+    var originalVmStep = machine.vm.step;
+    if (diagnostics) {
+        machine.vm.step = function () {
+            var stepResult = originalVmStep.call(this);
+            if (this.steps >= nextProgressStep) {
+                var now = nanoTime();
+                var elapsed = (now - progressStartNanos) / 1000000000.0;
+                print("\\n===== Linux execution progress =====");
+                print("steps=" + this.steps + "/" + maxSteps +
+                    " pc=0x" + (this.pc >>> 0).toString(16) +
+                    " privilege=" + this.privilege +
+                    " mtime=" + machine.platform.mtime);
+                print("elapsed=" + elapsed.toFixed(1) + " sec" +
+                    " serialChars=" + serialOutput.length +
+                    " SBIwrites=" + serialWriteDiagnostics.sbiWrites +
+                    " UARTwrites=" + serialWriteDiagnostics.uartMmioWrites);
+                nextProgressStep += progressInterval;
+            }
+            return stepResult;
+        };
+    }
     var runStartNanos = nanoTime();
     var result = machine.run(maxSteps);
     var runElapsed = (nanoTime() - runStartNanos) / 1000000000.0;
