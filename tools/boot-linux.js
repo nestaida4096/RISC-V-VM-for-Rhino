@@ -185,6 +185,42 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         };
     }
 
+    // Capture the exact virtual address and instruction PC at the point
+    // Sv32 translation fails, before pageFault() redirects the PC to stvec.
+    var pageFaultHistory = [];
+    var pageFaultCounts = {};
+    var originalTranslateAddress = machine.vm.translateAddress;
+    if (typeof originalTranslateAddress === "function") {
+        machine.vm.translateAddress = function (address, access) {
+            var beforePc = this.pc >>> 0;
+            var beforePrivilege = this.privilege;
+            var beforeRegisters = this.regs.slice(0);
+            var beforeRawInstruction = this._currentRawInstruction;
+            var beforeInstructionLength = this._currentInstructionLength;
+            try {
+                return originalTranslateAddress.call(this, address, access);
+            } catch (translationError) {
+                if (translationError && translationError.rv32PageFault) {
+                    var key = access + "-" + (address >>> 0).toString(16);
+                    pageFaultCounts[key] = (pageFaultCounts[key] || 0) + 1;
+                    if (pageFaultHistory.length < 64) {
+                        pageFaultHistory.push({
+                            access: access,
+                            address: address >>> 0,
+                            pc: beforePc,
+                            privilege: beforePrivilege,
+                            rawInstruction: beforeRawInstruction >>> 0,
+                            instructionLength: beforeInstructionLength,
+                            sscratch: this.csrs.sscratch >>> 0,
+                            registers: beforeRegisters
+                        });
+                    }
+                }
+                throw translationError;
+            }
+        };
+    }
+
     // Record SBI calls at the firmware boundary. The CPU core invokes
     // machine.sbi.handleEcall() directly for S-mode ECALL instructions.
     var sbiCallHistory = [];
@@ -623,6 +659,34 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
                 ")=0x" + (lastTrap.registers[trapRegIndex] >>> 0).toString(16));
         }
     }
+    print("===== Sv32 page fault diagnostics =====");
+    var pageFaultKeys = Object.keys(pageFaultCounts);
+    for (var pageFaultKeyIndex = 0; pageFaultKeyIndex < pageFaultKeys.length; pageFaultKeyIndex++) {
+        var pageFaultKey = pageFaultKeys[pageFaultKeyIndex];
+        print(pageFaultKey + "=" + pageFaultCounts[pageFaultKey]);
+    }
+    var pageFaultRegisterNames = [
+        "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2",
+        "s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5",
+        "a6", "a7", "s2", "s3", "s4", "s5", "s6", "s7",
+        "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6"
+    ];
+    for (var pageFaultIndex = 0; pageFaultIndex < pageFaultHistory.length; pageFaultIndex++) {
+        var pageFaultRecord = pageFaultHistory[pageFaultIndex];
+        print("#" + pageFaultIndex + " access=" + pageFaultRecord.access +
+            " address=0x" + pageFaultRecord.address.toString(16) +
+            " pc=0x" + pageFaultRecord.pc.toString(16) +
+            " privilege=" + pageFaultRecord.privilege +
+            " instruction=0x" + pageFaultRecord.rawInstruction.toString(16) +
+            " length=" + pageFaultRecord.instructionLength +
+            " sscratch=0x" + pageFaultRecord.sscratch.toString(16));
+        for (var pageFaultRegIndex = 1; pageFaultRegIndex < pageFaultRecord.registers.length; pageFaultRegIndex++) {
+            print("  " + pageFaultRegisterNames[pageFaultRegIndex] +
+                " (x" + pageFaultRegIndex + ")=0x" +
+                (pageFaultRecord.registers[pageFaultRegIndex] >>> 0).toString(16));
+        }
+    }
+
     print("===== Trap diagnostics =====");
     printCsr("scause");
     printCsr("sepc");
