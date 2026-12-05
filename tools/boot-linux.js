@@ -124,6 +124,12 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
                     value: value & 255,
                     pc: vm.pc >>> 0,
                     instruction: vm._currentRawInstruction >>> 0,
+                    ra: vm.regs[1] >>> 0,
+                    sp: vm.regs[2] >>> 0,
+                    s0: vm.regs[8] >>> 0,
+                    a0: vm.regs[10] >>> 0,
+                    a1: vm.regs[11] >>> 0,
+                    a2: vm.regs[12] >>> 0,
                     dlab: !!(this.uart[3] & 0x80),
                     lcr: this.uart[3] & 255,
                     ier: this.uart[1] & 255,
@@ -403,6 +409,12 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             ("0" + serialWrite.value.toString(16)).slice(-2) +
             " PC=0x" + serialWrite.pc.toString(16) +
             " ins=0x" + serialWrite.instruction.toString(16) +
+            " RA=0x" + serialWrite.ra.toString(16) +
+            " SP=0x" + serialWrite.sp.toString(16) +
+            " S0=0x" + serialWrite.s0.toString(16) +
+            " A0=0x" + serialWrite.a0.toString(16) +
+            " A1=0x" + serialWrite.a1.toString(16) +
+            " A2=0x" + serialWrite.a2.toString(16) +
             " DLAB=" + serialWrite.dlab +
             " LCR=0x" + serialWrite.lcr.toString(16) +
             " IER=0x" + serialWrite.ier.toString(16) +
