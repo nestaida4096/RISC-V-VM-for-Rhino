@@ -289,6 +289,60 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     } catch (stackError) {
         print("stack read failed: " + stackError);
     }
+    // Inspect the active create_pgd_mapping() frame and unwind its caller.
+    // This is useful when the instruction budget stops inside __memset(),
+    // which preserves s0 while clearing a page-table page.
+    print("===== create_pgd_mapping stack diagnostics =====");
+    try {
+        var pgdFramePointer = machine.vm.regs[8] >>> 0;
+        var pgdSavedRaVirtual = (pgdFramePointer - 4) >>> 0;
+        var pgdSavedRaPhysical =
+            machine.vm.translateAddress(pgdSavedRaVirtual, "load");
+        var pgdSavedRa =
+            rawPhysicalRead32(pgdSavedRaPhysical) >>> 0;
+
+        print("current s0=0x" + pgdFramePointer.toString(16));
+        print("create_pgd_mapping saved ra virtual=0x" +
+            pgdSavedRaVirtual.toString(16));
+        print("create_pgd_mapping saved ra physical=0x" +
+            pgdSavedRaPhysical.toString(16));
+        print("create_pgd_mapping caller return address=0x" +
+            pgdSavedRa.toString(16));
+
+        // create_pgd_mapping() saves its caller's s0 at s0 - 8.
+        // create_linear_mapping_range() saves its return address at s0 - 4.
+        print("===== mapping caller stack diagnostics =====");
+        var linearFramePointerVirtual =
+            (pgdFramePointer - 8) >>> 0;
+        var linearFramePointerPhysical =
+            machine.vm.translateAddress(
+                linearFramePointerVirtual, "load");
+        var linearFramePointer =
+            rawPhysicalRead32(linearFramePointerPhysical) >>> 0;
+
+        print("create_linear_mapping_range s0 slot virtual=0x" +
+            linearFramePointerVirtual.toString(16));
+        print("create_linear_mapping_range s0=0x" +
+            linearFramePointer.toString(16));
+
+        var linearSavedRaVirtual =
+            (linearFramePointer - 4) >>> 0;
+        var linearSavedRaPhysical =
+            machine.vm.translateAddress(
+                linearSavedRaVirtual, "load");
+        var linearSavedRa =
+            rawPhysicalRead32(linearSavedRaPhysical) >>> 0;
+
+        print("create_linear_mapping_range saved ra virtual=0x" +
+            linearSavedRaVirtual.toString(16));
+        print("create_linear_mapping_range saved ra physical=0x" +
+            linearSavedRaPhysical.toString(16));
+        print("create_linear_mapping_range saved ra=0x" +
+            linearSavedRa.toString(16));
+    } catch (mappingStackError) {
+        print("mapping stack read failed: " + mappingStackError);
+    }
+
     printRegister("s1 (x9)", 9);
     printRegister("s2 (x18)", 18);
     printRegister("s3 (x19)", 19);
