@@ -84,19 +84,21 @@ public final class GraalJsRunner {
         });
 
         ConcurrentLinkedQueue<Integer> inputQueue = new ConcurrentLinkedQueue<>();
-        Thread inputReader = new Thread(() -> {
-            try {
-                InputStreamReader reader = new InputStreamReader(System.in);
-                int character;
-                while ((character = reader.read()) >= 0) {
-                    inputQueue.add(character);
+        if (commandLine.length > 0) {
+            Thread inputReader = new Thread(() -> {
+                try {
+                    InputStreamReader reader = new InputStreamReader(System.in);
+                    int character;
+                    while ((character = reader.read()) >= 0) {
+                        inputQueue.add(character);
+                    }
+                } catch (IOException error) {
+                    System.err.println("WARN: host input reader stopped: " + error.getMessage());
                 }
-            } catch (IOException error) {
-                System.err.println("WARN: host input reader stopped: " + error.getMessage());
-            }
-        }, "graaljs-host-input");
-        inputReader.setDaemon(true);
-        inputReader.start();
+            }, "graaljs-host-input");
+            inputReader.setDaemon(true);
+            inputReader.start();
+        }
 
         Map<String, Object> hostMembers = new LinkedHashMap<>();
         hostMembers.put("nanoTime", (ProxyExecutable) values ->
