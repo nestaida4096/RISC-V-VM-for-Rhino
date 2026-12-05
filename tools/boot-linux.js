@@ -108,7 +108,8 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         "-0x" + boot.initrdEnd.toString(16));
     print("INFO: CPU handoff: privilege=S, a0=" + boot.hartId +
         ", a1=0x" + machine.vm.regs[11].toString(16));
-    print("INFO: executing up to " + maxSteps + " guest instructions");
+    print("INFO: executing " + (interactive ?
+        "without an instruction limit" : "up to " + maxSteps + " guest instructions"));
 
     if (diagnostics) {
     // Preserve the first traps: the live CSRs are overwritten by later traps.
@@ -183,7 +184,17 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         result = machine.run(sliceSize);
         executedSteps += result.steps;
 
-        if (result.halted || result.shutdown) {
+        if (result.shutdown && result.resetType !== 0) {
+            print("INFO: guest requested reboot (reset_type=" +
+                result.resetType + ", reason=" + result.shutdownReason + ")");
+            boot = machine.prepare(kernelBytes, initrdBytes, {
+                bootargs: "console=ttyS0 earlycon=sbi rdinit=/init"
+            });
+        } else if (result.halted || result.shutdown) {
+            if (result.shutdown) {
+                print("INFO: guest requested poweroff (reason=" +
+                    result.shutdownReason + ")");
+            }
             continueRunning = false;
         } else if (!interactive && executedSteps >= maxSteps) {
             continueRunning = false;
