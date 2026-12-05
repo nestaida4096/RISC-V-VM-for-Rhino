@@ -38,6 +38,7 @@ mvn --batch-mode --no-transfer-progress -q \
 mvn --batch-mode --no-transfer-progress -q \
     dependency:build-classpath \
     -DincludeScope=runtime \
+    -DincludeTypes=jar \
     -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk,org.graalvm.polyglot \
     -Dmdep.outputFile="${COMPILER_CLASSPATH_FILE}"
 
@@ -53,6 +54,11 @@ mvn --batch-mode --no-transfer-progress -q \
     printf '[graaljs] ERROR: Graal compiler module path was not generated.\n' >&2
     exit 1
 }
+
+if grep -q '\.pom\([: ]\|$\)' "${COMPILER_CLASSPATH_FILE}"; then
+    printf '[graaljs] ERROR: Non-JAR artifact found in compiler module path.\n' >&2
+    exit 1
+fi
 
 printf '[graaljs] Runtime ready: %s\n' "${REPO_ROOT}/target/graaljs/lib"
 printf '[graaljs] Compiler module path ready: %s\n' "${COMPILER_CLASSPATH_FILE}"
