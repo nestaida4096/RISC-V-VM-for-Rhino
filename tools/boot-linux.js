@@ -687,6 +687,20 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         }
     }
 
+    print("===== Last load instruction calculation =====");
+    var lastLoadTrace = machine.vm._lastLoadTrace;
+    if (lastLoadTrace) {
+        print("pc=0x" + lastLoadTrace.pc.toString(16));
+        print("instruction=0x" + lastLoadTrace.instruction.toString(16));
+        print("rs1=x" + lastLoadTrace.rs1);
+        print("base=0x" + lastLoadTrace.base.toString(16));
+        print("immediate=" + lastLoadTrace.immediate);
+        print("calculated address=0x" +
+            lastLoadTrace.address.toString(16));
+    } else {
+        print("(no matching load instruction)");
+    }
+
     print("===== Trap diagnostics =====");
     printCsr("scause");
     printCsr("sepc");
