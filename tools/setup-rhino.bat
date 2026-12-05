@@ -15,8 +15,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-java -version
-if errorlevel 1 exit /b 1
+rem Do not launch a separate JVM for "java -version" on every run.
+rem The actual Rhino invocation below is the authoritative Java runtime check.
 
 if not exist "%JAR_PATH%" (
     if not exist "%RUNTIME_DIR%" mkdir "%RUNTIME_DIR%"
