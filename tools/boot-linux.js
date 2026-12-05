@@ -282,8 +282,53 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     var nextProgressStep = progressInterval;
     var progressStartNanos = nanoTime();
     var originalVmStep = machine.vm.step;
+    var consoleWriteEntry = 0xc04d7854;
+    var consoleWriteCaptureCount = 0;
     if (diagnostics) {
         machine.vm.step = function () {
+            // Capture the printk buffer arguments before executing the first
+            // instruction of serial8250_console_write().
+            if ((this.pc >>> 0) === consoleWriteEntry &&
+                consoleWriteCaptureCount < 8) {
+                consoleWriteCaptureCount++;
+
+                var stringAddress = this.regs[11] >>> 0;
+                var stringLength = this.regs[12] >>> 0;
+                var captureLength = Math.min(stringLength, 64);
+                var hexBytes = [];
+                var ascii = "";
+                var captureIndex;
+
+                for (captureIndex = 0;
+                     captureIndex < captureLength;
+                     captureIndex++) {
+                    try {
+                        var byteValue = this.load8(
+                            (stringAddress + captureIndex) >>> 0
+                        ) & 255;
+                        hexBytes.push(
+                            ("0" + byteValue.toString(16)).slice(-2)
+                        );
+                        ascii += byteValue >= 32 && byteValue <= 126
+                            ? String.fromCharCode(byteValue)
+                            : ".";
+                    } catch (captureError) {
+                        hexBytes.push("??");
+                        ascii += "?";
+                        break;
+                    }
+                }
+
+                print("===== serial8250_console_write input #" +
+                    consoleWriteCaptureCount + " =====");
+                print("PC=0x" + (this.pc >>> 0).toString(16));
+                print("A1=0x" + stringAddress.toString(16));
+                print("A2=" + stringLength);
+                print("captured=" + captureLength);
+                print("hex=" + hexBytes.join(" "));
+                print("ascii=[" + ascii + "]");
+            }
+
             var stepResult = originalVmStep.call(this);
             if (this.steps >= nextProgressStep) {
                 var now = nanoTime();
