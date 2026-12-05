@@ -285,7 +285,7 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     for (var serialIndex = 0; serialIndex < serialWriteDiagnostics.firstWrites.length; serialIndex++) {
         var serialWrite = serialWriteDiagnostics.firstWrites[serialIndex];
         print("#" + serialIndex + " source=" + serialWrite.source +
-            " value=0x" + serialWrite.value.toString(16).padStart(2, "0") +
+            " value=0x" + ("0" + serialWrite.value.toString(16)).slice(-2) +
             " (" + serialWrite.value + ")");
     }
     print("===== Linux serial output =====");
