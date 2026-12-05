@@ -8,57 +8,57 @@ GraalJS runtime.
 
 Load these scripts in the listed order from either JavaScript host:
 
-1. \`src/rv32.js\`
-2. \`src/rv32-privileged.js\`
-3. \`src/platform.js\`
-4. \`src/sv32.js\`
-5. \`src/fdt.js\`
-6. \`src/sbi.js\`
-7. \`src/linux-machine.js\`
+1. `src/rv32.js`
+2. `src/rv32-privileged.js`
+3. `src/platform.js`
+4. `src/sv32.js`
+5. `src/fdt.js`
+6. `src/sbi.js`
+7. `src/linux-machine.js`
 
 The emulator modules do not require Node.js, Java interop, CommonJS, or
 third-party libraries. Host-specific services are kept in the launchers.
 
 ## Build a matching Linux image
 
-A Linux-host build script is provided at \`tools/build-rv32-linux.sh\`. It
+A Linux-host build script is provided at `tools/build-rv32-linux.sh`. It
 downloads Linux 6.12.1 and BusyBox 1.36.1, builds an RV32 kernel and static
-BusyBox, and creates an initramfs with \`/init\`.
+BusyBox, and creates an initramfs with `/init`.
 
 The build host needs Bash, curl, tar, make, a C/C++ build environment, bc,
 bison, flex, perl, Python 3, mknod, openssl development headers, libelf
 development headers, cpio, gzip, xz-utils, and permission to create the
-\`/dev/console\` and \`/dev/null\` device nodes inside the initramfs staging
+`/dev/console` and `/dev/null` device nodes inside the initramfs staging
 directory.
 
 A Linux-targeting RISC-V cross toolchain is required. It must support
-\`-march=rv32ima_zicsr_zifencei -mabi=ilp32\` and provide a static C library
+`-march=rv32ima_zicsr_zifencei -mabi=ilp32` and provide a static C library
 for BusyBox. For example, a matching riscv-gnu-toolchain build can be
 configured for RV32IMA/ILP32. The script's default prefix is
-\`riscv64-unknown-linux-gnu-\`; override it when your toolchain uses another
+`riscv64-unknown-linux-gnu-`; override it when your toolchain uses another
 prefix.
 
 Example:
 
-\`\`\`sh
+```sh
 CROSS_COMPILE=riscv64-unknown-linux-gnu- \\
   ./tools/build-rv32-linux.sh
-\`\`\`
+```
 
-The output files are written to \`dist/rv32-linux/\`:
+The output files are written to `dist/rv32-linux/`:
 
-- \`Image\` — uncompressed Linux kernel image
-- \`initramfs.cpio.gz\` — BusyBox-based initial filesystem
-- \`build-info.txt\` — versions and expected VM load addresses
+- `Image` — uncompressed Linux kernel image
+- `initramfs.cpio.gz` — BusyBox-based initial filesystem
+- `build-info.txt` — versions and expected VM load addresses
 
-The build workspace is \`.build-rv32-linux/\`. Set \`WORK_DIR\`, \`OUTPUT_DIR\`,
-\`JOBS\`, \`CROSS_COMPILE\`, \`MARCH\`, \`ABI\`, \`LINUX_VERSION\`, or
-\`BUSYBOX_VERSION\` to override defaults. The script builds artifacts only;
+The build workspace is `.build-rv32-linux/`. Set `WORK_DIR`, `OUTPUT_DIR`,
+`JOBS`, `CROSS_COMPILE`, `MARCH`, `ABI`, `LINUX_VERSION`, or
+`BUSYBOX_VERSION` to override defaults. The script builds artifacts only;
 it does not run or validate the guest Linux image.
 
 ## Create a Linux machine
 
-\`\`\`javascript
+```javascript
 var machine = RV32LinuxMachine.create({
     ramBase: 0x80000000,
     ramSize: 128 * 1024 * 1024,
@@ -78,19 +78,19 @@ var boot = machine.prepare(kernelBytes, initrdBytes, {
 machine.pushConsoleInput("help\n");
 
 var result = machine.run(100000000);
-\`\`\`
+```
 
 The default layout is:
 
 | Region | Address |
 |---|---:|
-| RAM | \`0x80000000\` - \`0x87ffffff\` (128 MiB) |
-| Kernel load/entry | \`0x80400000\` |
-| Initrd | \`0x84000000\` |
-| DTB | \`0x87fe0000\` |
-| CLINT | \`0x02000000\` |
-| PLIC | \`0x0c000000\` |
-| 16550 UART | \`0x10000000\` |
+| RAM | `0x80000000` - `0x87ffffff` (128 MiB) |
+| Kernel load/entry | `0x80400000` |
+| Initrd | `0x84000000` |
+| DTB | `0x87fe0000` |
+| CLINT | `0x02000000` |
+| PLIC | `0x0c000000` |
+| 16550 UART | `0x10000000` |
 
 RAM is allocated in 4 KiB pages on demand, so constructing a 128 MiB address
 space does not eagerly allocate 128 MiB of JavaScript array entries.
@@ -103,7 +103,7 @@ terminal output, monotonic timing, and binary file reads.
 
 The pinned runtime is GraalJS Community 23.1.2 with Polyglot API 23.1.2.
 This version line is selected for compatibility with the project's Java 21
-baseline. The host launcher uses the Polyglot \`Context\` API and restricts
+baseline. The host launcher uses the Polyglot `Context` API and restricts
 Java host access: guest scripts cannot look up arbitrary Java classes or
 perform unrestricted host I/O.
 
@@ -114,30 +114,30 @@ Requirements:
 - Internet access for the first dependency resolution
 
 The Maven build downloads runtime dependencies into the ignored
-\`target/graaljs/lib/\` directory and compiles \`tools/GraalJsRunner.java\`.
+`target/graaljs/lib/` directory and compiles `tools/GraalJsRunner.java`.
 No GraalJS binaries are committed to the repository.
 
 Linux:
 
-\`\`\`sh
+```sh
 bash tools/run-graaljs.sh
 bash tools/run-graaljs.sh tests/rv32-smoke.js
 bash tools/run-graaljs.sh tools/boot-linux.js
-\`\`\`
+```
 
 Windows:
 
-\`\`\`bat
+```bat
 tools\\run-graaljs.bat
 tools\\run-graaljs.bat tests\\rv32-smoke.js
 tools\\run-graaljs.bat tools\\boot-linux.js
-\`\`\`
+```
 
 With no script argument, the Java host opens a basic interactive GraalJS
 prompt. With a script argument, it runs that script from the repository root.
-The GraalJS launcher exposes \`load()\`, \`print()\`, and the top-level
-\`arguments\` array for compatibility with the existing scripts. The
-\`boot-linux.js\` host boundary uses the restricted \`host\` bridge under
+The GraalJS launcher exposes `load()`, `print()`, and the top-level
+`arguments` array for compatibility with the existing scripts. The
+`boot-linux.js` host boundary uses the restricted `host` bridge under
 GraalJS and retains its Rhino Java-interop fallback.
 
 ## Smoke and integration tests
@@ -146,21 +146,21 @@ Run the existing smoke/integration suite on both runtimes with one command.
 
 Linux:
 
-\`\`\`sh
+```sh
 bash tools/test-runtimes.sh
-\`\`\`
+```
 
 Windows:
 
-\`\`\`bat
+```bat
 tools\\test-runtimes.bat
-\`\`\`
+```
 
 The suite runs:
 
-- \`tests/rv32-smoke.js\`
-- \`tests/linux-boot-prepare-smoke.js\`
-- \`tests/linux-machine-init-smoke.js\`
+- `tests/rv32-smoke.js`
+- `tests/linux-boot-prepare-smoke.js`
+- `tests/linux-machine-init-smoke.js`
 
 The tests use identical inputs under Rhino and GraalJS. A successful smoke
 suite checks instruction execution, privileged state, Sv32 behavior, Linux
@@ -178,23 +178,23 @@ instructions (default: 100,000):
 
 GraalJS:
 
-\`\`\`sh
+```sh
 bash tools/run-graaljs.sh tools/boot-linux.js
-\`\`\`
+```
 
 Rhino reference runtime:
 
-\`\`\`sh
+```sh
 bash tools/run-rhino.sh tools/boot-linux.js
-\`\`\`
+```
 
 Optional arguments override the kernel path, initramfs path, and instruction
 budget, in that order:
 
-\`\`\`sh
+```sh
 bash tools/run-graaljs.sh tools/boot-linux.js \\
   dist/rv32-linux/Image dist/rv32-linux/initramfs.cpio.gz 1000000
-\`\`\`
+```
 
 The launcher reports the loaded ranges, DTB address, initial S-mode handoff
 registers, serial output, and final VM status. The instruction budget is a
@@ -207,29 +207,29 @@ userspace startup (for example, the init process reaches its shell prompt).
 The original Rhino launcher is retained as a reference implementation for
 compatibility and performance comparisons. Java 17 or newer and an internet
 connection are required on first launch. It downloads the official
-\`org.mozilla:rhino-all\` distribution from Maven Central into
-\`.runtime/rhino/\`; the downloaded JAR is not committed.
+`org.mozilla:rhino-all` distribution from Maven Central into
+`.runtime/rhino/`; the downloaded JAR is not committed.
 
-The default runtime is Rhino 1.9.2. Override it by setting \`RHINO_VERSION\`
+The default runtime is Rhino 1.9.2. Override it by setting `RHINO_VERSION`
 before running the Linux launcher, or by setting the same variable in the
 Windows environment.
 
 Linux:
 
-\`\`\`sh
+```sh
 bash tools/run-rhino.sh
 bash tools/run-rhino.sh tests/rv32-smoke.js
-\`\`\`
+```
 
 Windows:
 
-\`\`\`bat
+```bat
 tools\\run-rhino.bat
 tools\\run-rhino.bat tests\\rv32-smoke.js
-\`\`\`
+```
 
 The Rhino runtime directory is ignored by Git and can be safely recreated by
-deleting \`.runtime/rhino/\`.
+deleting `.runtime/rhino/`.
 
 ## Current architecture coverage
 
@@ -250,7 +250,7 @@ deleting \`.runtime/rhino/\`.
 This is an implementation target, not a claim that all guest operating systems
 or devices are fully compatible. The current target is single-hart RV32IMA and
 has no virtio block device, FPU, or PMP enforcement. Use an initramfs with an
-\`/init\` program for the initial Linux boot target. Supply an uncompressed
-RISC-V Linux \`Image\` and initramfs bytes from the host runtime; this project
+`/init` program for the initial Linux boot target. Supply an uncompressed
+RISC-V Linux `Image` and initramfs bytes from the host runtime; this project
 deliberately does not implement filesystem access or kernel decompression.
 ELF32 fixed-address loading is available separately.
