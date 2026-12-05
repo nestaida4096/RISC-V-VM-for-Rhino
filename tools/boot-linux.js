@@ -246,6 +246,25 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     print("shutdown=" + result.shutdown);
     print("mtime=" + result.mtime);
 
+    // If the instruction budget ends inside the kernel's memset routine,
+    // preserve its live argument/work registers and return address. At this
+    // point a2 may already have been adjusted for alignment, so t0/a3 are
+    // included to show the active write range.
+    var stoppedPc = result.pc >>> 0;
+    if (stoppedPc >= 0xc087c280 && stoppedPc < 0xc087c376) {
+        print("===== __memset live registers =====");
+        printRegister("a0 (x10) destination", 10);
+        printRegister("a1 (x11) fill value", 11);
+        printRegister("a2 (x12) remaining length", 12);
+        printRegister("a3 (x13) end pointer", 13);
+        printRegister("t0 (x5) current write pointer", 5);
+        printRegister("ra (x1) return address", 1);
+        printRegister("sp (x2)", 2);
+        printRegister("s0 (x8)", 8);
+        print("return instruction address=0x" +
+            ((machine.vm.regs[1] - 4) >>> 0).toString(16));
+    }
+
     // The RV32 register file is indexed by architectural register number.
     // These saved registers are useful when execution stops inside
     // memmap_init_range(), where they hold the current PFN and loop bounds.
