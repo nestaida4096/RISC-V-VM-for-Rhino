@@ -18,6 +18,18 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
 (function () {
     "use strict";
 
+    // Timings inside this script start after the Rhino JVM has launched.
+    // The outer command timer is required to include JVM startup.
+    var scriptStartNanos = java.lang.System.nanoTime();
+    var phaseStartNanos = scriptStartNanos;
+    var timing = {};
+
+    function finishPhase(name) {
+        var now = java.lang.System.nanoTime();
+        timing[name] = (now - phaseStartNanos) / 1000000000.0;
+        phaseStartNanos = now;
+    }
+
     function readBinary(path, label) {
         var file = new java.io.File(path);
         if (!file.isFile()) {
@@ -49,9 +61,11 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     load("src/fdt.js");
     load("src/sbi.js");
     load("src/linux-machine.js");
+    finishPhase("moduleLoad");
 
     var kernelBytes = readBinary(kernelPath, "Linux kernel Image");
     var initrdBytes = readBinary(initrdPath, "Linux initramfs");
+    finishPhase("imageRead");
 
     var serialOutput = "";
     var machine = RV32LinuxMachine.create({
@@ -63,9 +77,12 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         }
     });
 
+    finishPhase("machineCreate");
+
     var boot = machine.prepare(kernelBytes, initrdBytes, {
         bootargs: "console=ttyS0 earlycon=sbi rdinit=/init"
     });
+    finishPhase("linuxPrepare");
 
     print("PASS: kernel and initramfs loaded into guest RAM");
     print("INFO: kernel entry=0x" + boot.entry.toString(16));
@@ -128,52 +145,10 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
             ": 0x" + (machine.vm.load32((boot.entry + wordIndex * 4) >>> 0) >>> 0).toString(16));
     }
 
-    // Temporary call-count profiling. This intentionally counts invocations,
-    // not elapsed time; wrapper overhead means do not use this run as a speed benchmark.
-    var profileCounters = {};
-
-    function countCalls(object, method, label) {
-        var original = object[method];
-        if (typeof original !== "function") {
-            profileCounters[label] = "unavailable";
-            return;
-        }
-        profileCounters[label] = 0;
-        object[method] = function () {
-            profileCounters[label]++;
-            return original.apply(this, arguments);
-        };
-    }
-
-    countCalls(machine.vm, "step", "vm.step");
-    countCalls(machine.vm, "_checkInterrupt", "interrupt.check");
-    countCalls(machine.vm, "_fetchInstruction", "instruction.fetch");
-
-    countCalls(machine.vm, "load8", "memory.load8");
-    countCalls(machine.vm, "load16", "memory.load16");
-    countCalls(machine.vm, "load32", "memory.load32");
-    countCalls(machine.vm, "store8", "memory.store8");
-    countCalls(machine.vm, "store16", "memory.store16");
-    countCalls(machine.vm, "store32", "memory.store32");
-
-    countCalls(machine.platform, "tick", "platform.tick");
-    countCalls(machine.platform, "_refreshInterrupts", "interrupt.refresh");
-
-    var profileStart = java.lang.System.nanoTime();
+    var runStartNanos = java.lang.System.nanoTime();
     var result = machine.run(maxSteps);
-    var profileElapsed =
-        (java.lang.System.nanoTime() - profileStart) / 1000000000.0;
-
-    print("===== Performance call-count profile =====");
-    print("elapsed=" + profileElapsed.toFixed(3) + " sec");
-    print("instructions=" + result.steps);
-    print("MIPS=" + (result.steps / profileElapsed / 1000000).toFixed(5));
-    var profileName;
-    for (profileName in profileCounters) {
-        if (profileCounters.hasOwnProperty(profileName)) {
-            print(profileName + "=" + profileCounters[profileName]);
-        }
-    }
+    var runElapsed = (java.lang.System.nanoTime() - runStartNanos) / 1000000000.0;
+    timing.instructionExecution = runElapsed;
 
     // Read page-table entries through the raw RAM backing store. These reads
     // deliberately bypass Sv32 translation so diagnostics remain usable after
@@ -318,4 +293,14 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     if (!result.halted && result.steps >= maxSteps) {
         print("INFO: instruction budget exhausted; this is not by itself a Linux boot failure or success.");
     }
+
+    var scriptElapsed =
+        (java.lang.System.nanoTime() - scriptStartNanos) / 1000000000.0;
+    print("===== Wall-clock breakdown (JVM startup excluded) =====");
+    print("moduleLoad=" + timing.moduleLoad.toFixed(3) + " sec");
+    print("imageRead=" + timing.imageRead.toFixed(3) + " sec");
+    print("machineCreate=" + timing.machineCreate.toFixed(3) + " sec");
+    print("linuxPrepare=" + timing.linuxPrepare.toFixed(3) + " sec");
+    print("instructionExecution=" + timing.instructionExecution.toFixed(3) + " sec");
+    print("scriptTotal=" + scriptElapsed.toFixed(3) + " sec");
 }());
