@@ -22,6 +22,7 @@
         this.options = options || {};
         this.shutdown = false;
         this.shutdownReason = 0;
+        this.resetType = 0;
         this.consoleInput = [];
         vm.sbi = this;
     }
@@ -61,6 +62,7 @@
         if (ext === 0x08) { // Legacy SBI shutdown
             this.shutdown = true;
             this.shutdownReason = 0;
+            this.resetType = 0;
             vm.halted = true;
             this._ret(0, 0);
             return true;
@@ -106,6 +108,7 @@
             if (arg0 > 2 || arg1 > 1) this._ret(SBI_ERR_INVALID_PARAM, 0);
             else {
                 this.shutdown = true;
+                this.resetType = arg0;
                 this.shutdownReason = arg1;
                 vm.halted = true;
                 this._ret(SBI_SUCCESS, 0);
