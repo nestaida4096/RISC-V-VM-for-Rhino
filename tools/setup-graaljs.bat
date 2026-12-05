@@ -30,7 +30,7 @@ cd /d "%REPO_ROOT%"
 call mvn --batch-mode --no-transfer-progress -q -DskipTests package
 if errorlevel 1 exit /b %ERRORLEVEL%
 
-call mvn --batch-mode --no-transfer-progress -q dependency:build-classpath -DincludeScope=runtime -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk,org.graalvm.polyglot -Dmdep.outputFile="%COMPILER_CLASSPATH_FILE%"
+call mvn --batch-mode --no-transfer-progress -q dependency:build-classpath -DincludeScope=runtime -DincludeTypes=jar -DincludeGroupIds=org.graalvm.compiler,org.graalvm.truffle,org.graalvm.sdk,org.graalvm.polyglot -Dmdep.outputFile="%COMPILER_CLASSPATH_FILE%"
 if errorlevel 1 exit /b %ERRORLEVEL%
 
 if not exist "%REPO_ROOT%\target\classes\GraalJsRunner.class" (
@@ -48,6 +48,12 @@ if not exist "%COMPILER_CLASSPATH_FILE%" (
 
 for %%A in ("%COMPILER_CLASSPATH_FILE%") do if %%~zA EQU 0 (
     echo [graaljs] ERROR: Graal compiler module path is empty. 1>&2
+    exit /b 1
+)
+
+findstr /I /C:".pom" "%COMPILER_CLASSPATH_FILE%" >nul
+if not errorlevel 1 (
+    echo [graaljs] ERROR: Non-JAR artifact found in compiler module path. 1>&2
     exit /b 1
 )
 
