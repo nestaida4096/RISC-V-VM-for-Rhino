@@ -87,9 +87,8 @@ public final class GraalJsRunner {
         if (commandLine.length > 0) {
             Thread inputReader = new Thread(() -> {
                 try {
-                    InputStreamReader reader = new InputStreamReader(System.in);
                     int character;
-                    while ((character = reader.read()) >= 0) {
+                    while ((character = System.in.read()) >= 0) {
                         inputQueue.add(character);
                     }
                 } catch (IOException error) {
@@ -125,7 +124,11 @@ public final class GraalJsRunner {
         });
         hostMembers.put("writeSerial", (ProxyExecutable) values -> {
             requireOneArgument(values, "writeSerial");
-            System.out.print(values[0].asString());
+            String serialCharacter = values[0].asString();
+            if (serialCharacter.length() != 1) {
+                throw new IllegalArgumentException("writeSerial expects one UART byte");
+            }
+            System.out.write(serialCharacter.charAt(0) & 0xff);
             System.out.flush();
             return null;
         });
