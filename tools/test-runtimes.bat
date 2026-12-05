@@ -8,14 +8,14 @@ for %%T in (tests\rv32-smoke.js tests\linux-boot-prepare-smoke.js tests\linux-ma
     echo.
     echo ===== Rhino: %%T =====
     call tools\run-rhino.bat "%%T"
-    if errorlevel 1 exit /b %ERRORLEVEL%
+    if errorlevel 1 exit /b 1
 )
 
 for %%T in (tests\rv32-smoke.js tests\linux-boot-prepare-smoke.js tests\linux-machine-init-smoke.js) do (
     echo.
     echo ===== GraalJS: %%T =====
     call tools\run-graaljs.bat "%%T"
-    if errorlevel 1 exit /b %ERRORLEVEL%
+    if errorlevel 1 exit /b 1
 )
 
 echo.
