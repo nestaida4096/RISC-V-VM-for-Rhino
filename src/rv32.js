@@ -173,6 +173,48 @@
         page[offset & (this.ramPageSize - 1)] = value & 255;
     };
 
+    /*
+     * Copy a host byte array into guest RAM without routing every byte through
+     * store8(). Pages are allocated in chunks, preserving zero-filled RAM.
+     * Java byte[] values are signed in Rhino, so each source byte is masked.
+     */
+    RV32VM.prototype.loadBytes = function (address, bytes) {
+        var length = bytes.length;
+        if (length === 0) return address >>> 0;
+
+        var offset = this._ramIndex(address, length);
+        var sourceIndex = 0;
+        var pageNumber;
+        var pageOffset;
+        var chunkLength;
+        var page;
+        var i;
+
+        while (sourceIndex < length) {
+            pageNumber = Math.floor(offset / this.ramPageSize);
+            pageOffset = offset & (this.ramPageSize - 1);
+            chunkLength = Math.min(this.ramPageSize - pageOffset, length - sourceIndex);
+            page = this.ramPages[pageNumber];
+
+            if (!page) {
+                page = new Array(this.ramPageSize);
+                if (pageOffset !== 0 || chunkLength !== this.ramPageSize) {
+                    for (i = 0; i < this.ramPageSize; i++) page[i] = 0;
+                }
+                this.ramPages[pageNumber] = page;
+            }
+
+            for (i = 0; i < chunkLength; i++) {
+                page[pageOffset + i] = bytes[sourceIndex + i] & 255;
+            }
+
+            offset += chunkLength;
+            sourceIndex += chunkLength;
+        }
+
+        return ((address >>> 0) + length) >>> 0;
+    };
+
     RV32VM.prototype.load8 = function (address) {
         var a = address >>> 0;
         if (a >= this.uartBase && a < this.uartBase + 8) return 0;
