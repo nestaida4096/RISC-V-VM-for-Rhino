@@ -93,6 +93,42 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         }
     });
 
+    // In diagnostic mode, distinguish legacy SBI console writes from
+    // guest MMIO writes to the 16550 UART. Both ultimately reach _uartWrite().
+    var serialWriteDiagnostics = {
+        sbiWrites: 0,
+        uartMmioWrites: 0,
+        firstWrites: []
+    };
+    var insideSbiEcall = false;
+    if (diagnostics) {
+        var originalPlatformUartWrite = machine.platform._uartWrite;
+        machine.platform._uartWrite = function (register, value) {
+            if (register === 0 && !(this.uart[3] & 0x80)) {
+                var source = insideSbiEcall ? "SBI" : "UART-MMIO";
+                if (insideSbiEcall) serialWriteDiagnostics.sbiWrites++;
+                else serialWriteDiagnostics.uartMmioWrites++;
+                if (serialWriteDiagnostics.firstWrites.length < 64) {
+                    serialWriteDiagnostics.firstWrites.push({
+                        source: source,
+                        value: value & 255
+                    });
+                }
+            }
+            return originalPlatformUartWrite.call(this, register, value);
+        };
+
+        var originalDiagnosticSbiEcall = machine.sbi.handleEcall;
+        machine.sbi.handleEcall = function () {
+            insideSbiEcall = true;
+            try {
+                return originalDiagnosticSbiEcall.call(this);
+            } finally {
+                insideSbiEcall = false;
+            }
+        };
+    }
+
     finishPhase("machineCreate");
 
     var boot = machine.prepare(kernelBytes, initrdBytes, {
@@ -240,6 +276,18 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     }
     printPageWalk(0x80400088);
     printPageWalk(0x80400000);
+    print("===== Serial write diagnostics =====");
+    print("SBI console character writes=" + serialWriteDiagnostics.sbiWrites);
+    print("16550 UART MMIO character writes=" + serialWriteDiagnostics.uartMmioWrites);
+    if (!serialWriteDiagnostics.firstWrites.length) {
+        print("(no UART transmit-register writes recorded)");
+    }
+    for (var serialIndex = 0; serialIndex < serialWriteDiagnostics.firstWrites.length; serialIndex++) {
+        var serialWrite = serialWriteDiagnostics.firstWrites[serialIndex];
+        print("#" + serialIndex + " source=" + serialWrite.source +
+            " value=0x" + serialWrite.value.toString(16).padStart(2, "0") +
+            " (" + serialWrite.value + ")");
+    }
     print("===== Linux serial output =====");
     if (serialOutput.length) print(serialOutput);
     else print("(no serial output in this instruction slice)");
