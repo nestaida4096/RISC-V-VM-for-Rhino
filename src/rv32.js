@@ -367,7 +367,7 @@
             break;
         case 0x03: // Loads
             address = (a + immI) >>> 0;
-            if ((pc >>> 0) === 0xc088fa74) {
+            if ((ins >>> 0) === 0x00822103) {
                 this._lastLoadTrace = {
                     pc: pc >>> 0,
                     instruction: ins >>> 0,
