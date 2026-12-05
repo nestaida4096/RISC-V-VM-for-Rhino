@@ -97,15 +97,6 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
         ", a1=0x" + machine.vm.regs[11].toString(16));
     print("INFO: executing up to " + maxSteps + " guest instructions");
 
-    var scriptElapsed =
-        (java.lang.System.nanoTime() - scriptStartNanos) / 1000000000.0;
-    print("===== Wall-clock breakdown (JVM startup excluded) =====");
-    print("moduleLoad=" + timing.moduleLoad.toFixed(3) + " sec");
-    print("imageRead=" + timing.imageRead.toFixed(3) + " sec");
-    print("machineCreate=" + timing.machineCreate.toFixed(3) + " sec");
-    print("linuxPrepare=" + timing.linuxPrepare.toFixed(3) + " sec");
-    print("instructionExecution=" + timing.instructionExecution.toFixed(3) + " sec");
-    print("scriptTotal=" + scriptElapsed.toFixed(3) + " sec");
     if (diagnostics) {
     // Preserve the first traps: the live CSRs are overwritten by later traps.
     var trapHistory = [];
@@ -162,6 +153,16 @@ var scriptArguments = (typeof arguments !== "undefined") ? arguments : [];
     var result = machine.run(maxSteps);
     var runElapsed = (java.lang.System.nanoTime() - runStartNanos) / 1000000000.0;
     timing.instructionExecution = runElapsed;
+
+    var scriptElapsed =
+        (java.lang.System.nanoTime() - scriptStartNanos) / 1000000000.0;
+    print("===== Wall-clock breakdown (JVM startup excluded) =====");
+    print("moduleLoad=" + timing.moduleLoad.toFixed(3) + " sec");
+    print("imageRead=" + timing.imageRead.toFixed(3) + " sec");
+    print("machineCreate=" + timing.machineCreate.toFixed(3) + " sec");
+    print("linuxPrepare=" + timing.linuxPrepare.toFixed(3) + " sec");
+    print("instructionExecution=" + timing.instructionExecution.toFixed(3) + " sec");
+    print("scriptTotal=" + scriptElapsed.toFixed(3) + " sec");
 
     // Read page-table entries through the raw RAM backing store. These reads
     // deliberately bypass Sv32 translation so diagnostics remain usable after
