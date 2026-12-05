@@ -25,9 +25,9 @@ if [[ ! "${JAVA_SPEC_VERSION}" =~ ^[0-9]+$ ]] || (( JAVA_SPEC_VERSION < 21 )); t
 fi
 
 printf '[graaljs] Java: '
-java -version 2>&1 | head -n 1
+java -version 2>&1 | sed -n '1p'
 printf '[graaljs] Maven: '
-mvn -version 2>&1 | head -n 1
+mvn -version 2>&1 | sed -n '1p'
 
 cd "${REPO_ROOT}"
 mvn --batch-mode --no-transfer-progress -q \
