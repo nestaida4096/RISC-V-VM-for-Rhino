@@ -334,7 +334,9 @@
         if (number >= 0x7a0 && number <= 0x7a4) return; // No trigger module is implemented.
         if (number === 0x180) {
             var mode = (value.hi >>> 28) & 15;
-            if (mode !== 0 && mode !== 8) throw new Error("Unsupported SATP mode");
+            // Unsupported SATP.MODE values are WARL: writes have no effect.
+            // Linux probes Sv57/Sv48 before falling back to the implemented Sv39.
+            if (mode !== 0 && mode !== 8) return;
             this._setCSR(0x180, value);
             if (this.flushTLB) this.flushTLB();
             return;
