@@ -250,6 +250,16 @@
             break;
         case 0x03: // Loads
             address = W.add(a, immI(ins));
+            if ((f3 === 1 && (address.lo & 1) !== 0) ||
+                (f3 === 2 && (address.lo & 3) !== 0) ||
+                (f3 === 3 && (address.lo & 7) !== 0) ||
+                (f3 === 5 && (address.lo & 1) !== 0) ||
+                (f3 === 6 && (address.lo & 3) !== 0)) {
+                this._enterTrap(4, address, pc);
+                next = this.pc;
+                value = null;
+                break;
+            }
             if (f3 === 0) value = W.fromSigned32(sign(this.load8(address), 8));
             else if (f3 === 1) value = W.fromSigned32(sign(this.load16(address), 16));
             else if (f3 === 2) value = sext32(this.load32(address));
@@ -261,6 +271,14 @@
             break;
         case 0x23: // Stores
             address = W.add(a, immS(ins));
+            if ((f3 === 1 && (address.lo & 1) !== 0) ||
+                (f3 === 2 && (address.lo & 3) !== 0) ||
+                (f3 === 3 && (address.lo & 7) !== 0)) {
+                this._enterTrap(6, address, pc);
+                next = this.pc;
+                value = null;
+                break;
+            }
             if (f3 === 0) this.store8(address, b.lo);
             else if (f3 === 1) this.store16(address, b.lo);
             else if (f3 === 2) this.store32(address, b.lo);
