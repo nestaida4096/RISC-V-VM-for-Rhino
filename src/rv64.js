@@ -230,11 +230,17 @@
         W = root.RV64Word;
         if (!W) throw new Error("Load src/rv64-word.js before src/rv64.js");
         this.ramBase = options.ramBase === undefined ? 0x80000000 : options.ramBase;
-        this.ramSize = options.ramSize || (128 * 1024 * 1024);
+        this.ramBaseWord = typeof this.ramBase === "number" ?
+            W.fromUnsigned32(this.ramBase) : W.create(this.ramBase.hi, this.ramBase.lo);
+        this.ramSize = options.ramSize === undefined ? (128 * 1024 * 1024) : options.ramSize;
+        if (typeof this.ramSize !== "number" || this.ramSize < 1 ||
+            this.ramSize > 9007199254740991 || Math.floor(this.ramSize) !== this.ramSize) {
+            throw new Error("ramSize must be a positive safe integer");
+        }
         this.ramPageSize = 4096;
         this.ramPages = {};
         this.regs = new Array(32);
-        this.pc = W.fromUnsigned32(this.ramBase);
+        this.pc = W.create(this.ramBaseWord.hi, this.ramBaseWord.lo);
         this.halted = false;
         this.steps = 0;
         this.output = "";
@@ -422,13 +428,14 @@
         this.store64(this._translateAddress(address, "store"), value);
     };
     RV64VM.prototype._address = function (address, width) {
-        var high = address.hi | 0;
-        var low = address.lo >>> 0;
+        var delta = W.subtract(address, this.ramBaseWord);
+        var high = delta.hi >>> 0;
+        var low = delta.lo >>> 0;
         var offset;
-        if (high !== 0) throw new Error("RV64 physical address exceeds current 32-bit bus: " + W.toHex(address));
-        if (low < (this.ramBase >>> 0)) throw new Error("RAM access below base: 0x" + low.toString(16));
-        offset = low - (this.ramBase >>> 0);
-        if (offset + width > this.ramSize) throw new Error("RAM access out of range: 0x" + low.toString(16));
+        if (delta.hi < 0) throw new Error("RAM access below base: " + W.toHex(address));
+        if (high > 0x1fffff) throw new Error("RAM offset exceeds JavaScript safe integer range: " + W.toHex(address));
+        offset = high * 4294967296 + low;
+        if (offset > this.ramSize - width) throw new Error("RAM access out of range: " + W.toHex(address));
         return offset;
     };
 
