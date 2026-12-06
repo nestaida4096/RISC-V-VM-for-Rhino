@@ -109,7 +109,7 @@ while (!vm.halted && !shellPromptSeen) {
     if (vm.output.indexOf("Linux version ") >= 0) linuxVersionSeen = true;
     if (vm.output.indexOf("RV64 initramfs is running.") >= 0) initramfsSeen = true;
     if (vm.output.indexOf("Starting BusyBox shell...") >= 0) shellStarted = true;
-    if (shellStarted && /(?:^|\n)[#] $/.test(vm.output)) shellPromptSeen = true;
+        if (shellStarted && /# $/.test(vm.output)) shellPromptSeen = true;
 
     if (vm.steps >= nextReport) {
         var newOutput = vm.output.substring(previousOutputLength);
