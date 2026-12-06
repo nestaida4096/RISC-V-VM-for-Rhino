@@ -7,6 +7,7 @@
  *
  * Load order:
  *   rv64-word.js, rv64.js, sv39.js, rv64-elf.js, rv64-fdt.js,
+ *   rv64-uart16550.js, rv64-clint.js, rv64-plic.js, rv64-platform.js,
  *   rv64-linux-machine.js
  */
 (function (root) {
@@ -17,7 +18,7 @@
         var W = root.RV64Word;
         if (!W || !root.RV64VM || !root.RV64Sv39 ||
             !root.RV64ELF || !root.RV64FDT || !root.RV64Platform) {
-            throw new Error("Load RV64 core, Sv39, ELF64, and FDT modules before rv64-linux-machine.js");
+            throw new Error("Load RV64 core, Sv39, ELF64, FDT, and platform modules before rv64-linux-machine.js");
         }
         var platformOptions = {}, vmOptions = {}, optionKey;
         for (optionKey in options) {
@@ -148,10 +149,6 @@
                     throw new Error("Kernel PT_LOAD segment overlaps DTB reserved area");
                 }
             }
-            loadOptions.validateOnly = false;
-            loaded = root.RV64ELF.load(vm, kernelBytes, loadOptions);
-            if (initrdBytes.length) writeBytes(initrdAddress, initrdBytes);
-
             var dtbOptions = {
                 memoryBase: ramBase,
                 memorySize: fromSafeNumber(vm.ramSize),
@@ -190,6 +187,11 @@
             if (W.compareUnsigned(actualDtbEnd, dtbEnd) > 0) {
                 throw new Error("Generated DTB exceeds the reserved 64 KiB area");
             }
+
+            /* All image ranges and DTB serialization are validated before RAM mutation. */
+            loadOptions.validateOnly = false;
+            loaded = root.RV64ELF.load(vm, kernelBytes, loadOptions);
+            if (initrdBytes.length) writeBytes(initrdAddress, initrdBytes);
             writeBytes(dtbAddress, dtbBytes);
 
             return {
