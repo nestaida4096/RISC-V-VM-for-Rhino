@@ -186,7 +186,7 @@ eq(asidVm.tlbGeneration, satpGeneration + 1, "SATP change advances TLB generatio
 
 /* The instruction decoder passes rs1/rs2 operands to selective SFENCE.VMA. */
 var instructionFence = makeVm(0x5b, 0x17, 1);
-instructionFence.writeCSR(0x300, W.fromUnsigned32(1 << 18));
+instructionFence.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32((5 << 10) | 0x4b));
 instructionFence.translateSv39(cachedVa, "load");
 instructionFence.regs[1] = cachedVa;
 instructionFence.regs[2] = W.fromUnsigned32(0);
