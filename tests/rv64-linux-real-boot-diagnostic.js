@@ -152,17 +152,19 @@ var originalLoad64 = vm.load64;
         var watchedEnd = W.add(watchedRootPteAddress, W.fromUnsigned32(8));
         if (W.compareUnsigned(address, watchedEnd) < 0 &&
             W.compareUnsigned(watchedRootPteAddress, writeEnd) < 0) {
-            rootPteEvents.push({
+            var event = {
                 pc: W.create(vm.pc.hi, vm.pc.lo),
                 privilege: vm.privilege,
                 kind: name,
                 address: W.create(address.hi, address.lo),
                 width: width,
                 value: value,
-                pteBefore: W.create(
-                    originalLoad64.call(vm, watchedRootPteAddress).hi,
-                    originalLoad64.call(vm, watchedRootPteAddress).lo)
-            });
+                pteBefore: originalLoad64.call(vm, watchedRootPteAddress)
+            };
+            rootPteEvents.push(event);
+            var result = original.call(vm, address, value);
+            event.pteAfter = originalLoad64.call(vm, watchedRootPteAddress);
+            return result;
         }
         return original.call(vm, address, value);
     };
