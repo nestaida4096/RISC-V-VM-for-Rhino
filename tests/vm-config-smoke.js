@@ -92,5 +92,8 @@ assertThrows(function () {
 assertThrows(function () {
     RVVMConfig.normalize({ bootOrder: ["floppy"] });
 }, "bootOrder entries must be cdrom, disk, or network", "reject unsupported boot priority");
+assertThrows(function () {
+    RVVMConfig.normalize({ bootOrder: null });
+}, "bootOrder must be an array", "reject null boot order");
 
 print("PASS: shared VM configuration defaults, normalization, cloning, and validation");
