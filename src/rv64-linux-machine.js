@@ -16,11 +16,12 @@
         options = options || {};
         var W = root.RV64Word;
         if (!W || !root.RV64VM || !root.RV64Sv39 ||
-            !root.RV64ELF || !root.RV64FDT) {
+            !root.RV64ELF || !root.RV64FDT || !root.RV64Platform) {
             throw new Error("Load RV64 core, Sv39, ELF64, and FDT modules before rv64-linux-machine.js");
         }
         var vm = new root.RV64VM(options);
         root.RV64Sv39.install(vm, options.sv39 || {});
+        var platform = root.RV64Platform.install(vm, options.platform || {});
         var ramBase = vm.ramBaseWord;
         var ramSize = W.create(Math.floor(vm.ramSize / 4294967296), vm.ramSize >>> 0);
         var ramEnd = W.add(ramBase, ramSize);
@@ -73,7 +74,8 @@
             ramBase: W.create(ramBase.hi, ramBase.lo),
             ramEnd: W.create(ramEnd.hi, ramEnd.lo),
             ramSize: vm.ramSize,
-            firmwareHandoffRequired: true
+            firmwareHandoffRequired: true,
+            platform: platform
         };
 
         machine.prepare = function (kernelBytes, initrdBytes, bootOptions) {
@@ -132,8 +134,15 @@
             var dtbOptions = {
                 memoryBase: ramBase,
                 memorySize: fromSafeNumber(vm.ramSize),
-                includeSoc: false,
-                bootargs: bootOptions.bootargs || "",
+                includeSoc: true,
+                uartBase: platform.addresses.uart,
+                uartSize: platform.sizes.uart,
+                clintBase: platform.addresses.clint,
+                clintSize: platform.sizes.clint,
+                plicBase: platform.addresses.plic,
+                plicSize: platform.sizes.plic,
+                clockHz: platform.timebaseFrequency,
+                bootargs: bootOptions.bootargs || "console=ttyS0",
                 hartId: bootOptions.hartId || 0,
                 isa: bootOptions.isa || "rv64imac_zicsr_zifencei"
             };
