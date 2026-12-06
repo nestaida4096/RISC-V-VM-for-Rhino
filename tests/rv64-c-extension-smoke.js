@@ -25,7 +25,7 @@ eq(vm.pc.lo, 0x1004, "C.ADDI advances PC by 2");
 /* A 32-bit instruction is legal at a halfword-aligned address. */
 vm = makeVm();
 put16(vm, 0x1000, 0x0001);
-put16(vm, 0x1002, 0x0013); // low half of ADDI x6,x0,42
+put16(vm, 0x1002, 0x0313); // low half of ADDI x6,x0,42
 put16(vm, 0x1004, 0x02a0); // high half
 vm.step();
 vm.step();
