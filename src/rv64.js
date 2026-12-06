@@ -111,6 +111,7 @@
         this.trapCount = 0;
         this.lastTrap = null;
         this.tlbGeneration = 0;
+        this.reservation = null;
         this._setCSR(0x300, W.create(0, 0));
         this._setCSR(0x305, W.create(0, 0));
         this._setCSR(0x341, W.create(0, 0));
@@ -302,6 +303,16 @@
         }
         page[offset & 4095] = value & 255;
     };
+    RV64VM.prototype._clearReservationForStore = function (address, width) {
+        var reservation = this.reservation;
+        var start, end, reservedStart, reservedEnd;
+        if (!reservation || address.hi !== reservation.address.hi) return;
+        start = address.lo >>> 0;
+        end = start + width;
+        reservedStart = reservation.address.lo >>> 0;
+        reservedEnd = reservedStart + reservation.width;
+        if (start < reservedEnd && reservedStart < end) this.reservation = null;
+    };
     RV64VM.prototype.load8 = function (a) {
         if (a.hi === 0 && (a.lo >>> 0) >= this.uartBase && (a.lo >>> 0) < this.uartBase + 8) return 0;
         return this._readByte(this._address(a, 1));
@@ -325,15 +336,19 @@
             if (this.onOutput) this.onOutput(ch);
             return;
         }
-        this._writeByte(this._address(a, 1), value);
+        var offset = this._address(a, 1);
+        this._clearReservationForStore(a, 1);
+        this._writeByte(offset, value);
     };
     RV64VM.prototype.store16 = function (a, value) {
         var o = this._address(a, 2);
+        this._clearReservationForStore(a, 2);
         this._writeByte(o, value);
         this._writeByte(o + 1, value >>> 8);
     };
     RV64VM.prototype.store32 = function (a, value) {
         var o = this._address(a, 4);
+        this._clearReservationForStore(a, 4);
         this._writeByte(o, value);
         this._writeByte(o + 1, value >>> 8);
         this._writeByte(o + 2, value >>> 16);
@@ -510,6 +525,74 @@
             else if (f7 === 0 && f3 === 6) value = W.or(a, b);
             else if (f7 === 0 && f3 === 7) value = W.and(a, b);
             else throw new Error("Illegal OP");
+            break;
+        case 0x2f: // A extension: LR/SC and AMOs
+            var atomicFunct5 = (ins >>> 27) & 31;
+            var atomicWidth = f3 === 2 ? 4 : (f3 === 3 ? 8 : 0);
+            var physicalAtomicAddress, atomicOld, atomicNew, atomicSuccess;
+            if (atomicWidth === 0) throw new Error("Illegal atomic width");
+            address = a;
+            if ((address.lo & (atomicWidth - 1)) !== 0) {
+                this._enterTrap(atomicFunct5 === 2 ? 4 : 6, address, pc);
+                next = this.pc;
+                value = null;
+                break;
+            }
+            if (atomicFunct5 === 2) { // LR.W / LR.D
+                if (rs2 !== 0) throw new Error("Illegal LR encoding: rs2 must be zero");
+                physicalAtomicAddress = this._translateAddress(address, "load");
+                atomicOld = atomicWidth === 4 ?
+                    W.fromSigned32(this.load32(physicalAtomicAddress)) :
+                    this.load64(physicalAtomicAddress);
+                this.reservation = {
+                    address: W.create(physicalAtomicAddress.hi, physicalAtomicAddress.lo),
+                    width: atomicWidth
+                };
+                value = atomicOld;
+            } else if (atomicFunct5 === 3) { // SC.W / SC.D
+                physicalAtomicAddress = this._translateAddress(address, "store");
+                atomicSuccess = !!this.reservation &&
+                    this.reservation.width === atomicWidth &&
+                    W.equal(this.reservation.address, physicalAtomicAddress);
+                this.reservation = null;
+                if (atomicSuccess) {
+                    if (atomicWidth === 4) this.store32(physicalAtomicAddress, b.lo);
+                    else this.store64(physicalAtomicAddress, b);
+                    value = W.create(0, 0);
+                } else value = W.create(0, 1);
+            } else {
+                physicalAtomicAddress = this._translateAddress(address, "amo");
+                atomicOld = atomicWidth === 4 ?
+                    W.fromSigned32(this.load32(physicalAtomicAddress)) :
+                    this.load64(physicalAtomicAddress);
+                if (atomicFunct5 === 0) atomicNew = atomicWidth === 4 ?
+                    W.fromSigned32((atomicOld.lo + b.lo) | 0) : W.add(atomicOld, b); // AMOADD
+                else if (atomicFunct5 === 1) atomicNew = atomicWidth === 4 ? W.fromSigned32(b.lo) : b; // AMOSWAP
+                else if (atomicFunct5 === 4) atomicNew = W.xor(atomicOld, b); // AMOXOR
+                else if (atomicFunct5 === 8) atomicNew = W.or(atomicOld, b); // AMOOR
+                else if (atomicFunct5 === 12) atomicNew = W.and(atomicOld, b); // AMOAND
+                else if (atomicFunct5 === 16) {
+                    atomicNew = atomicWidth === 4 ?
+                        W.fromSigned32(atomicOld.lo < b.lo ? atomicOld.lo : b.lo) :
+                        (W.compareSigned(atomicOld, b) < 0 ? atomicOld : b); // AMOMIN
+                } else if (atomicFunct5 === 20) {
+                    atomicNew = atomicWidth === 4 ?
+                        W.fromSigned32(atomicOld.lo > b.lo ? atomicOld.lo : b.lo) :
+                        (W.compareSigned(atomicOld, b) > 0 ? atomicOld : b); // AMOMAX
+                } else if (atomicFunct5 === 24) {
+                    atomicNew = atomicWidth === 4 ?
+                        W.fromUnsigned32((atomicOld.lo >>> 0) < (b.lo >>> 0) ? atomicOld.lo : b.lo) :
+                        (W.compareUnsigned(atomicOld, b) < 0 ? atomicOld : b); // AMOMINU
+                } else if (atomicFunct5 === 28) {
+                    atomicNew = atomicWidth === 4 ?
+                        W.fromUnsigned32((atomicOld.lo >>> 0) > (b.lo >>> 0) ? atomicOld.lo : b.lo) :
+                        (W.compareUnsigned(atomicOld, b) > 0 ? atomicOld : b); // AMOMAXU
+                } else throw new Error("Illegal AMO funct5");
+                if (atomicWidth === 4) this.store32(physicalAtomicAddress, atomicNew.lo);
+                else this.store64(physicalAtomicAddress, atomicNew);
+                value = atomicOld;
+            }
+            /* aq/rl bits are stronger than needed in this deterministic single-hart interpreter. */
             break;
         case 0x3b: // OP-32
             if (f7 === 1) {
