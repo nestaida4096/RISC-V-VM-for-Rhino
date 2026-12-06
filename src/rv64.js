@@ -90,8 +90,8 @@
     RV64VM.prototype.writeCSR = function (number, value) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x180) {
-            var mode = (value.hi >>> 31) & 1;
-            if (mode !== 0 && mode !== 1) throw new Error("Unsupported SATP mode");
+            var mode = (value.hi >>> 28) & 15;
+            if (mode !== 0 && mode !== 8) throw new Error("Unsupported SATP mode");
             this._setCSR(0x180, value);
             if (this.flushTLB) this.flushTLB();
             return;
