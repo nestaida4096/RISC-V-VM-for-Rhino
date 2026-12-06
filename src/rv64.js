@@ -247,7 +247,7 @@
         this.lastTrap = null;
         this.tlbGeneration = 0;
         this.reservation = null;
-        this._setCSR(0x300, W.create(0, 0));
+        this._setCSR(0x300, W.create(0x0000000a, 0)); // RV64 SXL=2, UXL=2
         this._setCSR(0x305, W.create(0, 0));
         this._setCSR(0x341, W.create(0, 0));
         this._setCSR(0x342, W.create(0, 0));
@@ -262,6 +262,12 @@
         this._setCSR(0x143, W.create(0, 0));
         this._setCSR(0x104, W.create(0, 0));
         this._setCSR(0x144, W.create(0, 0));
+        this._setCSR(0x301, W.create(0x80000000,
+            (1 << 20) | (1 << 18) | (1 << 12) | (1 << 8) | (1 << 2) | 1));
+        this._setCSR(0xf11, W.create(0, 0)); // mvendorid
+        this._setCSR(0xf12, W.create(0, 0)); // marchid
+        this._setCSR(0xf13, W.create(0, 0)); // mimpid
+        this._setCSR(0xf14, W.fromUnsigned32(options.hartId || 0)); // mhartid
         var i;
         for (i = 0; i < 32; i++) this.regs[i] = W.create(0, 0);
     }
@@ -272,14 +278,18 @@
     RV64VM.prototype._hasCSR = function (number) {
         return number === 0x100 || number === 0x104 || number === 0x105 ||
             number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
-            number === 0x300 || number === 0x302 || number === 0x303 || number === 0x304 ||
+            number === 0x300 || number === 0x301 || number === 0x302 || number === 0x303 || number === 0x304 ||
             number === 0x305 || number === 0x341 || number === 0x342 || number === 0x343 ||
-            number === 0x344;
+            number === 0x344 || number === 0xf11 || number === 0xf12 || number === 0xf13 || number === 0xf14;
     };
     RV64VM.prototype.readCSR = function (number) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x180) return this.csrs[0x180] || W.create(0, 0);
-        if (number === 0x100) return W.and(this.csrs[0x300] || W.create(0, 0), W.fromUnsigned32(0x000de122));
+        if (number === 0x100) {
+            var machineStatus = this.csrs[0x300] || W.create(0x0000000a, 0);
+            return W.create(machineStatus.hi & 0x00000003,
+                machineStatus.lo & 0x000c0122);
+        }
         if (number === 0x104) return W.and(this.csrs[0x304] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
         if (number === 0x144) return W.and(this.csrs[0x344] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
         return this.csrs[number] || W.create(0, 0);
@@ -294,10 +304,9 @@
             return;
         }
         if (number === 0x100) {
-            var status = this.csrs[0x300] || W.create(0, 0);
-            this._setCSR(0x300, W.or(
-                W.and(status, W.fromUnsigned32(~0x000de122)),
-                W.and(value, W.fromUnsigned32(0x000de122))));
+            var status = this.csrs[0x300] || W.create(0x0000000a, 0);
+            this._setCSR(0x300, W.create(status.hi,
+                (status.lo & ~0x000c0122) | (value.lo & 0x000c0122)));
             return;
         }
         if (number === 0x104 || number === 0x144) {
@@ -309,10 +318,10 @@
                 W.and(value, mask)));
             return;
         }
-        if (number === 0x301 || (number >= 0xc00 && number <= 0xcff)) {
+        if ((number >>> 10) === 3) {
             throw new Error("Write to read-only CSR 0x" + number.toString(16));
         }
-        if (number === 0x300) value = W.create(value.hi & 0x80000000, value.lo & 0x007ff9aa);
+        if (number === 0x300) value = W.create(0x0000000a, value.lo & 0x007e19aa);
         this._setCSR(number, value);
     };
     RV64VM.prototype.setInterrupt = function (cause, pending) {
