@@ -34,6 +34,25 @@ jobs:
           components: "js"
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Install OpenSBI cross-build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            gcc-riscv64-linux-gnu \
+            binutils-riscv64-linux-gnu \
+            device-tree-compiler \
+            make \
+            git
+
+      - name: Build upstream OpenSBI FW_JUMP
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export CROSS_COMPILE=riscv64-linux-gnu-
+          export JOBS=2
+          ./tools/build-opensbi-fw-jump.sh
+
       - name: Run smoke tests
         id: tests
         shell: bash
@@ -91,6 +110,24 @@ jobs:
           if [ "$test_status" -ne 0 ] || [ "$failed" -ne 0 ]; then
             echo "::error::One or more smoke tests failed. See logs/manual-smoke-tests.log and the uploaded log artifact."
             exit 1
+          fi
+
+      - name: Run targeted OpenSBI CSR/trap diagnostic
+        id: opensbi-diagnostic
+        shell: bash
+        run: |
+          set -uo pipefail
+          log_file="logs/opensbi-csr-trap-diagnostic.log"
+          echo "=== Targeted OpenSBI CSR/trap diagnostic ===" | tee "$log_file"
+          echo "Branch: ${GITHUB_REF}" | tee -a "$log_file"
+          echo "Commit: ${GITHUB_SHA}" | tee -a "$log_file"
+          if js --polyglot --experimental-options --js.nashorn-compat tests/rv64-opensbi-upstream-smoke.js 2>&1 | tee -a "$log_file"; then
+            echo "diagnostic_exit=0" >> "$GITHUB_OUTPUT"
+          else
+            status=${PIPESTATUS[0]}
+            echo "diagnostic_exit=$status" >> "$GITHUB_OUTPUT"
+            echo "::error::OpenSBI diagnostic exited with status $status. Inspect opensbi-csr-trap-diagnostic.log."
+            exit "$status"
           fi
 
       - name: Write run summary
