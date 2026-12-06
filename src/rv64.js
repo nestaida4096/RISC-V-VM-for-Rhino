@@ -845,10 +845,6 @@
                 var csrOld, csrSource, csrWrite = false;
                 if (!this._hasCSR(csrNumber)) throw new Error("Unsupported CSR 0x" + csrNumber.toString(16));
                 if (this.privilege < csrPrivilege) throw new Error("CSR privilege violation 0x" + csrNumber.toString(16));
-                if ((csrNumber === 0x301 || (csrNumber >>> 10) === 3) &&
-                    f3 !== 2 && f3 !== 3 && f3 !== 6 && f3 !== 7) {
-                    throw new Error("Write to read-only CSR 0x" + csrNumber.toString(16));
-                }
                 csrOld = this.readCSR(csrNumber);
                 if (f3 === 1 || f3 === 5) {
                     csrSource = f3 === 5 ? W.fromUnsigned32(rs1) : a;
@@ -860,6 +856,9 @@
                     csrSource = f3 === 7 ? W.fromUnsigned32(rs1) : a;
                     csrWrite = !W.isZero(csrSource);
                 } else throw new Error("Illegal CSR funct3");
+                if (csrWrite && (csrNumber === 0x301 || (csrNumber >>> 10) === 3)) {
+                    throw new Error("Write to read-only CSR 0x" + csrNumber.toString(16));
+                }
                 if (csrWrite) {
                     if (f3 === 1 || f3 === 5) this.writeCSR(csrNumber, csrSource);
                     else if (f3 === 2 || f3 === 6) this.writeCSR(csrNumber, W.or(csrOld, csrSource));
