@@ -40,9 +40,32 @@
             var upper = va.hi >>> 7;
             return sign ? upper === 0x01ffffff : upper === 0;
         }
+        function ptePPN(pte) {
+            return W.create(pte.hi & 0x003fffff,
+                ((pte.lo >>> 10) | ((pte.hi & 0x3ff) << 22)) | 0);
+        }
         function physicalAddress(ppn, offset) {
-            if (ppn < 0 || ppn > 0xfffff) throw new Error("physical PPN exceeds 32-bit bus");
-            return W.fromUnsigned32(ppn * 4096 + offset);
+            return W.add(W.shiftLeft(ppn, 12), offset);
+        }
+        function pageOffset(va, shift) {
+            var mask = shift === 30 ? 0x3fffffff :
+                (shift === 21 ? 0x1fffff : 0xfff);
+            return W.and(va, W.fromUnsigned32(mask));
+        }
+        function ppnMisaligned(ppn, level) {
+            var mask = level === 2 ? 0x3ffff : (level === 1 ? 0x1ff : 0);
+            return (ppn.lo & mask) !== 0;
+        }
+        function applySuperpageVPN(ppn, level, va) {
+            var result = W.create(ppn.hi, ppn.lo);
+            if (level === 2) {
+                result.lo = (result.lo & ~0x3ffff) |
+                    (((va.lo >>> 21) & 511) << 9) |
+                    ((va.lo >>> 12) & 511);
+            } else if (level === 1) {
+                result.lo = (result.lo & ~0x1ff) | ((va.lo >>> 12) & 511);
+            }
+            return result;
         }
         function pageShift(level) { return level === 2 ? 30 : (level === 1 ? 21 : 12); }
         function virtualBase(va, shift) {
@@ -93,11 +116,9 @@
             var finalPpn;
             checkPermission(entry, access, effectivePrivilege, status, va);
             updateAccessDirty(entry, access, va);
-            if (entry.level === 2) finalPpn = (ppn & ~0x3ffff) | (vpn1 << 9) | vpn0;
-            else if (entry.level === 1) finalPpn = (ppn & ~0x1ff) | vpn0;
-            else finalPpn = ppn;
+            finalPpn = applySuperpageVPN(ppn, entry.level, va);
             try {
-                return physicalAddress(finalPpn, va.lo & 4095);
+                return physicalAddress(finalPpn, pageOffset(va, entry.shift));
             } catch (physicalError) {
                 accessFault(access, va, physicalError.message);
             }
@@ -137,14 +158,12 @@
                 return resolveEntry(entry, va, access, effectivePrivilege, status);
             }
             stats.misses++;
-            if ((satp.hi & 0xfff) !== 0 || (satp.lo >>> 20) !== 0) {
-                accessFault(access, va, "root page table is outside the 32-bit physical bus");
-            }
-            rootPpn = satp.lo >>> 0;
+            rootPpn = W.create(satp.hi & 0x00000fff, satp.lo);
             tablePpn = rootPpn;
             for (level = 2; level >= 0; level--) {
                 try {
-                    pteAddress = W.fromUnsigned32(tablePpn * 4096 + vpn[level] * 8);
+                    pteAddress = W.add(W.shiftLeft(tablePpn, 12),
+                        W.fromUnsigned32(vpn[level] * 8));
                     pte = physicalLoad64.call(vm, pteAddress);
                 } catch (walkError) {
                     accessFault(access, va, "page-table read failed: " + walkError.message);
@@ -156,19 +175,18 @@
                 if (!valid || ((flags & 4) && !readable)) pageFault(access, va, "invalid PTE");
                 if (!readable && !executable) {
                     if (level === 0) pageFault(access, va, "non-leaf PTE at level zero");
-                    if ((pte.hi !== 0) || ((pte.lo >>> 30) !== 0)) {
-                        accessFault(access, va, "next-level page table exceeds 32-bit physical bus");
+                    if ((pte.hi & 0xffc00000) !== 0) {
+                        pageFault(access, va, "reserved PTE PPN bits are set");
                     }
                     if (flags & 0x20) globalMapping = true;
-                    tablePpn = (pte.lo >>> 10) & 0xfffff;
+                    tablePpn = ptePPN(pte);
                     continue;
                 }
-                if ((pte.hi !== 0) || ((pte.lo >>> 30) !== 0)) {
-                    accessFault(access, va, "leaf physical page exceeds 32-bit bus");
+                if ((pte.hi & 0xffc00000) !== 0) {
+                    pageFault(access, va, "reserved PTE PPN bits are set");
                 }
-                ppn = (pte.lo >>> 10) & 0xfffff;
-                lowerMask = level === 2 ? 0x3ffff : (level === 1 ? 0x1ff : 0);
-                if ((ppn & lowerMask) !== 0) pageFault(access, va, "misaligned superpage");
+                ppn = ptePPN(pte);
+                if (ppnMisaligned(ppn, level)) pageFault(access, va, "misaligned superpage");
                 globalMapping = globalMapping || ((flags & 0x20) !== 0);
                 shift = pageShift(level);
                 entry = {
