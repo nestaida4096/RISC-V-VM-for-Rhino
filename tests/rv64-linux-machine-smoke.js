@@ -34,7 +34,7 @@ var base=W.create(0x00000002,0x10000000);
 var machine=RV64LinuxMachine.create({ramBase:base,ramSize:0x04000000});
 var initrd=[0x49,0x4e,0x49,0x54,0x52,0x44];
 var prepared=machine.prepare(makeElf(base),initrd,{
-    bootargs:"console=ttyS0"
+    bootargs:"rdinit=/init"
 });
 eq(W.toHex(prepared.kernelEntry),W.toHex(W.add(base,W.fromUnsigned32(0x2000))),"kernel ELF entry");
 eq(prepared.segments.length,1,"kernel PT_LOAD segment count");
@@ -48,11 +48,15 @@ eq(be32([
 ],0),0xd00dfeed,"DTB copied at returned address");
 eq(prepared.firmwareHandoffRequired,true,"firmware handoff explicitly required");
 eq(prepared.privilegeAtReturn,3,"image preparation does not fake firmware privilege transition");
+var sentinelAddress=W.add(base,W.fromUnsigned32(0x3000));
+machine.vm.store8(sentinelAddress,0x5a);
 throws(function(){
     machine.prepare(makeElf(base),[1,2,3],{
         initrdAddress:W.add(base,W.fromUnsigned32(0x2000))
     });
 },"initrd/kernel overlap rejected");
+eq(machine.vm.load8(sentinelAddress),0x5a,
+    "overlap validation leaves guest RAM unchanged");
 throws(function(){
     machine.prepare(makeElf(base),[],{
         dtbAddress:W.add(base,W.fromUnsigned32(0x2000))
