@@ -1,0 +1,66 @@
+/*
+ * RV64 platform-identification and XLEN status CSR smoke tests.
+ * Run with GraalJsRunner from the repository root.
+ */
+load("src/rv64-word.js");
+load("src/rv64.js");
+
+var W = RV64Word;
+function eq(actual, expected, label) {
+    if (actual !== expected) {
+        throw new Error("FAIL " + label + ": expected " + expected + ", got " + actual);
+    }
+}
+function csr(csrNumber, rs1, funct3, rd) {
+    return ((csrNumber & 4095) << 20) | ((rs1 & 31) << 15) |
+        ((funct3 & 7) << 12) | ((rd & 31) << 7) | 0x73;
+}
+
+/* MISA reports RV64 and only the extensions implemented by this core. */
+var vm = new RV64VM({ ramBase: 0x1000, ramSize: 4096, hartId: 7 });
+var misa = vm.readCSR(0x301);
+eq(misa.hi >>> 0, 0x80000000, "MISA MXL=2 (RV64)");
+eq(misa.lo >>> 0, (1 << 20) | (1 << 18) | (1 << 12) |
+    (1 << 8) | (1 << 2) | 1, "MISA implemented A/C/I/M/S/U extensions");
+eq(vm.readCSR(0xf14).lo, 7, "mhartid option");
+eq(vm.readCSR(0xf11).lo, 0, "mvendorid default");
+eq(vm.readCSR(0xf12).lo, 0, "marchid default");
+eq(vm.readCSR(0xf13).lo, 0, "mimpid default");
+
+var readOnlyRejected = false;
+try { vm.writeCSR(0x301, W.create(0, 0)); }
+catch (readOnlyError) { readOnlyRejected = true; }
+eq(readOnlyRejected, true, "MISA is read-only");
+readOnlyRejected = false;
+try { vm.writeCSR(0xf14, W.create(0, 1)); }
+catch (hartError) { readOnlyRejected = true; }
+eq(readOnlyRejected, true, "mhartid is read-only");
+
+/* SXL and UXL are fixed to 64-bit and visible through sstatus/mstatus. */
+var mstatus = vm.readCSR(0x300);
+var sstatus = vm.readCSR(0x100);
+eq(mstatus.hi >>> 0, 0x0000000a, "mstatus SXL=2 and UXL=2");
+eq(sstatus.hi >>> 0, 0x00000002, "sstatus exposes UXL=2");
+
+/* Unsupported floating-point status fields remain zero; XLEN fields stay fixed. */
+vm.writeCSR(0x300, W.create(-1, -1));
+mstatus = vm.readCSR(0x300);
+eq(mstatus.hi >>> 0, 0x0000000a, "mstatus write preserves fixed XLEN fields");
+eq(mstatus.lo >>> 0, 0x007e19aa, "mstatus write masks unsupported FS/XS fields");
+vm.writeCSR(0x100, W.create(-1, -1));
+sstatus = vm.readCSR(0x100);
+eq(sstatus.hi >>> 0, 0x00000002, "sstatus write cannot change UXL");
+eq(sstatus.lo >>> 0, 0x000c0122, "sstatus exposes only implemented supervisor status bits");
+
+/* Guest code can read MISA, and attempts to write it trap as illegal instructions. */
+vm = new RV64VM({ ramBase: 0x1000, ramSize: 4096 });
+vm.store32(W.fromUnsigned32(0x1000), csr(0x301, 0, 2, 5)); // CSRRS x5,misa,x0
+vm.step();
+eq(W.toHex(vm.regs[5]), W.toHex(vm.readCSR(0x301)), "guest CSRRS reads MISA");
+vm = new RV64VM({ ramBase: 0x1000, ramSize: 4096 });
+vm.store32(W.fromUnsigned32(0x1000), csr(0x301, 1, 1, 0)); // CSRRW x0,misa,x1
+vm.regs[1] = W.fromUnsigned32(0);
+vm.step();
+eq(vm.readCSR(0x342).lo, 2, "guest write to MISA traps illegal instruction");
+
+print("PASS: RV64 MISA, machine identity, mhartid, read-only CSR behavior, and SXL/UXL status fields");
