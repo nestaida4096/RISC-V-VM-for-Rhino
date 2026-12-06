@@ -222,6 +222,7 @@
         var a = this.regs[rs1], b = this.regs[rs2];
         var next = W.add(pc, W.create(0, 4));
         var value, address, take, shamt, status;
+        try {
         switch (opcode) {
         case 0x37: value = immU(ins); break; // LUI
         case 0x17: value = W.add(pc, immU(ins)); break; // AUIPC
@@ -375,8 +376,32 @@
             value = null;
             break;
         }
+        } catch (instructionError) {
+            var errorText = String(instructionError && instructionError.message || instructionError);
+            var trapCause = 2;
+            var trapValue = W.fromUnsigned32(ins);
+            if (errorText.indexOf("RAM access") >= 0 || errorText.indexOf("physical address") >= 0) {
+                trapCause = opcode === 0x23 ? 7 : (opcode === 0x03 ? 5 : 1);
+                trapValue = address || W.create(0, 0);
+            } else if (errorText.indexOf("instruction address misaligned") >= 0) {
+                trapCause = 0;
+                trapValue = next;
+            } else if (errorText.indexOf("Illegal") < 0 &&
+                errorText.indexOf("Unsupported") < 0 &&
+                errorText.indexOf("privilege violation") < 0 &&
+                errorText.indexOf("read-only CSR") < 0 &&
+                errorText.indexOf("requires") < 0) {
+                throw instructionError;
+            }
+            this._enterTrap(trapCause, trapValue, pc);
+            next = this.pc;
+            value = null;
+        }
         if (value !== null && value !== undefined) this._write(rd, value);
-        if ((next.lo & 3) !== 0) throw new Error("RV64 instruction address misaligned: " + W.toHex(next));
+        if ((next.lo & 3) !== 0) {
+            this._enterTrap(0, next, pc);
+            next = this.pc;
+        }
         this.pc = next;
         this.steps++;
         return !this.halted;
