@@ -108,3 +108,5 @@ VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStag
 - OpenSBIと準備済みLinuxイメージの接続APIを追加。RV64OpenSBI.launchLinux()はカーネルPT_LOAD、initrd、DTBの範囲を予約領域としてOpenSBI ELFを事前検証し、重複がなければファームウェアをロードしてM-mode entryを開始する。RV64OpenSBI.run()/step()は同じRV64VM実行ループを使用し、pushInput()はホスト入力をUARTへ渡す。S-modeからのECALLはCPUの既存trap機構でM-mode mtvecへ配送され、SBI処理自体はゲスト上で実行されるファームウェアの責務とし、ホスト側で偽装しない。
 - tests/rv64-opensbi-linux-handoff-smoke.jsを追加。合成M-mode firmwareがmepcとmstatus.MPPを設定してMRETし、S-modeカーネルコードがMMIO UARTへ文字を出力する統合経路を検証する。このテストはファームウェア命令実行・S-mode遷移・UART経路を確認するもので、上流OpenSBIバイナリやLinuxカーネルの起動確認ではない。GraalJS実行確認待ち。
 - Stage 3～4は未完了。上流OpenSBI実バイナリでの起動、SBI extension呼び出しの実動作、Linux実カーネルの起動、VirtIO Block、ISO解析、EDK2起動、UEFI変数ストアは未確認または未実装。現行RV64 CPUは命令・CSR仕様の部分実装であり、実際のOpenSBIビルドが要求する命令拡張を満たす保証はない。
+
+- 上流OpenSBI実バイナリ検証の準備として、`tools/build-opensbi-fw-jump.sh` を追加。OpenSBI v1.5.1 generic platformをRV64IMAC／LP64、FW_TEXT_START=0x80000000、FW_JUMP_OFFSET=0x200000でビルドし、FDTは起動時のa1を引き継ぐ設定とする。`tests/rv64-opensbi-upstream-smoke.js` は生成された `dist/opensbi/fw_jump.elf` をGraalJS Java NIO経由で読み込み、ELF64検証・PT_LOAD配置・DTB生成・実ファームウェア実行・S-modeへのハンドオフを検査する。ビルドおよび実バイナリ実行はまだユーザー環境で未確認。実行時に最初に現れる未対応命令／CSRを診断し、実際のトレースに基づいて不足機能を追加する。
