@@ -2,14 +2,6 @@ name: Manual RV32/RV64 smoke tests
 
 on:
   workflow_dispatch:
-    inputs:
-      test_scope:
-        description: "Test set to execute"
-        required: true
-        type: choice
-        default: all-smoke
-        options:
-          - all-smoke
 
 permissions:
   contents: read
@@ -59,7 +51,6 @@ jobs:
             js --version
             echo "Branch: ${GITHUB_REF}"
             echo "Commit: ${GITHUB_SHA}"
-            echo "Test scope: ${{ inputs.test_scope }}"
             echo
 
             for test in tests/*-smoke.js; do
