@@ -110,8 +110,7 @@ function assertExpectedState(result, round) {
     var index;
     for (index in expected) {
         if (expected.hasOwnProperty(index) &&
-            result.vm.regs[index].hi !== 0 &&
-            index !== "20") {
+            result.vm.regs[index].hi !== 0) {
             throw new Error("Unexpected high register word in round " + round +
                 " at x" + index);
         }
