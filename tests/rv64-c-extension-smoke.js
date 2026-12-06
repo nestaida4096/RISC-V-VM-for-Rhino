@@ -73,7 +73,7 @@ vm.regs[2] = W.fromUnsigned32(0x1900);
 put16(vm, 0x1000, 0x0040); // C.ADDI4SPN x8,sp,4
 put16(vm, 0x1002, 0x6141); // C.ADDI16SP sp,16
 put16(vm, 0x1004, 0x4092); // C.LWSP x1,4(sp)
-put16(vm, 0x1006, 0xc20a); // C.SWSP x2,4(sp)
+put16(vm, 0x1006, 0xc20e); // C.SWSP x3,4(sp)
 vm.store32(W.fromUnsigned32(0x1914), 0x12345678);
 vm.regs[2] = W.fromUnsigned32(0x1900);
 vm.step();
@@ -83,7 +83,7 @@ eq(vm.regs[2].lo, 0x1910, "C.ADDI16SP");
 vm.step();
 eq(vm.regs[1].lo, 0x12345678, "C.LWSP");
 vm.regs[2] = W.fromUnsigned32(0x1900);
-vm.regs[2] = W.fromUnsigned32(0xdeadbeef);
+vm.regs[3] = W.fromUnsigned32(0xdeadbeef);
 vm.step();
 eq(vm.load32(W.fromUnsigned32(0x1904)) >>> 0, 0xdeadbeef, "C.SWSP");
 
