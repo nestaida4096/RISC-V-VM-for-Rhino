@@ -143,18 +143,30 @@ if (typeof vm.sfenceVMA === "function") {
         return result;
     };
 }
-var originalStore64 = vm.store64;
-vm.store64 = function (address, value) {
-    if (W.equal(address, watchedRootPteAddress)) {
-        rootPteEvents.push({
-            pc: W.create(vm.pc.hi, vm.pc.lo),
-            privilege: vm.privilege,
-            kind: "store64",
-            value: W.create(value.hi, value.lo)
-        });
-    }
-    return originalStore64.call(vm, address, value);
-};
+var originalLoad64 = vm.load64;
+["store8", "store16", "store32"].forEach(function (name) {
+    var original = vm[name];
+    var width = name === "store8" ? 1 : (name === "store16" ? 2 : 4);
+    vm[name] = function (address, value) {
+        var writeEnd = W.add(address, W.fromUnsigned32(width));
+        var watchedEnd = W.add(watchedRootPteAddress, W.fromUnsigned32(8));
+        if (W.compareUnsigned(address, watchedEnd) < 0 &&
+            W.compareUnsigned(watchedRootPteAddress, writeEnd) < 0) {
+            rootPteEvents.push({
+                pc: W.create(vm.pc.hi, vm.pc.lo),
+                privilege: vm.privilege,
+                kind: name,
+                address: W.create(address.hi, address.lo),
+                width: width,
+                value: value,
+                pteBefore: W.create(
+                    originalLoad64.call(vm, watchedRootPteAddress).hi,
+                    originalLoad64.call(vm, watchedRootPteAddress).lo)
+            });
+        }
+        return original.call(vm, address, value);
+    };
+});
 /*
  * Track writes in the kernel's upper image/BSS window. The first failing
  * SATP root observed in the current boot is 0x81725000; this window lets the
@@ -166,13 +178,17 @@ var watchedWriteEnd = W.fromUnsigned32(0x81740000);
 function watchWrite(kind, address, value) {
     if (W.compareUnsigned(address, watchedWriteStart) >= 0 &&
         W.compareUnsigned(address, watchedWriteEnd) < 0) {
-        pageTableWriteLog.push({
-            kind: kind,
-            address: W.create(address.hi, address.lo),
-            value: value && typeof value.hi === "number" ?
-                W.create(value.hi, value.lo) : value
-        });
-        if (pageTableWriteLog.length > 512) pageTableWriteLog.shift();
+        var isZero = value && typeof value.hi === "number" ?
+            W.isZero(value) : ((value >>> 0) === 0);
+        if (!isZero) {
+            pageTableWriteLog.push({
+                kind: kind,
+                address: W.create(address.hi, address.lo),
+                value: value && typeof value.hi === "number" ?
+                    W.create(value.hi, value.lo) : value
+            });
+            if (pageTableWriteLog.length > 128) pageTableWriteLog.shift();
+        }
     }
 }
 ["store8", "store16", "store32", "store64"].forEach(function (name) {
@@ -182,6 +198,11 @@ function watchWrite(kind, address, value) {
         return original.call(vm, address, value);
     };
 });
+print("Kernel instructions near SATP switch:");
+for (var codeAddress = 0x80201030; codeAddress <= 0x80201060; codeAddress += 4) {
+    print("  PA=0x" + codeAddress.toString(16) +
+        " raw32=0x" + (vm.load32(W.fromUnsigned32(codeAddress)) >>> 0).toString(16));
+}
 print("OpenSBI entry=" + wordHex(boot.handoff.pc) +
     " Linux entry=" + wordHex(bootInfo.kernelEntry) +
     " DTB=" + wordHex(bootInfo.dtbAddress) +
