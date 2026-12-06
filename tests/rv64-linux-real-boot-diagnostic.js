@@ -289,6 +289,7 @@ var steps = 0;
 var handedOff = false;
 var fault = null;
 var trapCounts = {};
+var openSbiTrapEvents = [];
 var beforeTrapCount, trap;
 for (steps = 0; steps < maxSteps; steps++) {
     if (vm.privilege === 1 && W.equal(vm.pc, bootInfo.kernelEntry)) handedOff = true;
@@ -310,6 +311,27 @@ for (steps = 0; steps < maxSteps; steps++) {
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap) {
         trap = vm.lastTrap;
         trapCounts[trap.cause] = (trapCounts[trap.cause] || 0) + 1;
+        if (openSbiTrapEvents.length < 64) {
+            var instructionAtTrap = 0;
+            try { instructionAtTrap = vm.load32(pcBeforeStep) >>> 0; } catch (ignored) {}
+            openSbiTrapEvents.push({
+                cause: trap.cause,
+                value: trap.value,
+                pcBefore: pcBeforeStep,
+                pcAfter: W.create(vm.pc.hi, vm.pc.lo),
+                privilegeBefore: privilegeBeforeStep,
+                privilegeAfter: vm.privilege,
+                instruction: instructionAtTrap,
+                mepc: W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
+                    (vm.csrs[0x341] || W.create(0, 0)).lo),
+                mcause: W.create((vm.csrs[0x342] || W.create(0, 0)).hi,
+                    (vm.csrs[0x342] || W.create(0, 0)).lo),
+                mtval: W.create((vm.csrs[0x343] || W.create(0, 0)).hi,
+                    (vm.csrs[0x343] || W.create(0, 0)).lo),
+                mtvec: W.create((vm.csrs[0x305] || W.create(0, 0)).hi,
+                    (vm.csrs[0x305] || W.create(0, 0)).lo)
+            });
+        }
         if (handedOff && !fault &&
             (trap.cause === 12 || trap.cause === 13 || trap.cause === 15 ||
              trap.cause === 1 || trap.cause === 5 || trap.cause === 7)) {
@@ -333,6 +355,45 @@ print("steps=" + steps +
     " trapCount=" + (vm.trapCount || 0) +
     " trapCauses=" + JSON.stringify(trapCounts));
 print("UART tail=" + vm.output.substring(Math.max(0, vm.output.length - 1000)));
+print("OpenSBI/CPU trap trace=" + openSbiTrapEvents.length);
+for (var openTrapIndex = 0; openTrapIndex < openSbiTrapEvents.length; openTrapIndex++) {
+    var openTrap = openSbiTrapEvents[openTrapIndex];
+    print("  cause=" + openTrap.cause +
+        " value=" + wordHex(openTrap.value) +
+        " PC=" + wordHex(openTrap.pcBefore) +
+        " -> " + wordHex(openTrap.pcAfter) +
+        " privilege=" + openTrap.privilegeBefore + "->" + openTrap.privilegeAfter +
+        " insn=0x" + openTrap.instruction.toString(16) +
+        " mepc=" + wordHex(openTrap.mepc) +
+        " mcause=" + wordHex(openTrap.mcause) +
+        " mtval=" + wordHex(openTrap.mtval) +
+        " mtvec=" + wordHex(openTrap.mtvec));
+}
+print("Kernel setup trace captured=" + kernelSetupTrace.length);
+for (var earlySetupIndex = 0; earlySetupIndex < kernelSetupTrace.length; earlySetupIndex++) {
+    var earlySetup = kernelSetupTrace[earlySetupIndex];
+    print("  PC=" + wordHex(earlySetup.pc) +
+        " insn=0x" + earlySetup.instruction.toString(16) +
+        " privilege=" + earlySetup.privilege +
+        " SATP=" + wordHex(earlySetup.satp) +
+        " a0=" + wordHex(earlySetup.a0) +
+        " a1=" + wordHex(earlySetup.a1) +
+        " a2=" + wordHex(earlySetup.a2) +
+        " root[2]=" + wordHex(earlySetup.root2) +
+        " root[510]=" + wordHex(earlySetup.root510));
+}
+print("SATP writes captured=" + satpEvents.length);
+for (var earlySatpIndex = 0; earlySatpIndex < satpEvents.length; earlySatpIndex++) {
+    var earlySatp = satpEvents[earlySatpIndex];
+    print("  SATP PC=" + wordHex(earlySatp.pc) +
+        " privilege=" + earlySatp.privilege +
+        " old=" + wordHex(earlySatp.oldValue) +
+        " new=" + wordHex(earlySatp.newValue) +
+        " a0=" + wordHex(earlySatp.a0) +
+        " a1=" + wordHex(earlySatp.a1) +
+        " a2=" + wordHex(earlySatp.a2) +
+        " rootPTE[2]=" + wordHex(earlySatp.rootPte2));
+}
 if (fault) {
     print("FIRST S-MODE MEMORY FAULT: cause=" + fault.cause +
         " delegated=" + fault.delegated +
