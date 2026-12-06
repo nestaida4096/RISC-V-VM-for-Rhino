@@ -291,7 +291,7 @@
         this.csrs[number] = W.create(value.hi, value.lo);
     };
     RV64VM.prototype._hasCSR = function (number) {
-        return number === 0x100 || number === 0x104 || number === 0x105 ||
+        return number === 0x100 || number === 0x104 || number === 0x105 || number === 0x106 ||
             number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
             number === 0x300 || number === 0x301 || number === 0x302 || number === 0x303 || number === 0x304 ||
             number === 0x305 || number === 0x306 || number === 0x30a || number === 0x320 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
@@ -306,7 +306,7 @@
     RV64VM.prototype.readCSR = function (number) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x180) return this.csrs[0x180] || W.create(0, 0);
-        if (number === 0x30a || number === 0x320 ||
+        if (number === 0x106 || number === 0x30a || number === 0x320 ||
             (number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
             (number >= 0x3b0 && number <= 0x3ef) ||
             (number >= 0x323 && number <= 0x33f) ||
@@ -324,6 +324,7 @@
     };
     RV64VM.prototype.writeCSR = function (number, value) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
+        if (number === 0x106) return; // No counters are implemented; scounteren WARL value stays zero.
         if (number === 0x30a) return; // Optional menvcfg features are not implemented; WARL value stays zero.
         if (number === 0x320) return; // No cycle/instret/HPM counters exist; WARL value remains zero.
         if ((number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
@@ -936,6 +937,14 @@
                 } else if (ins === 0x00100073) {
                     this._enterTrap(3, W.create(0, 0), pc);
                     next = this.pc;
+                    value = null;
+                } else if (ins === 0x10500073) {
+                    if (this.privilege < 3 &&
+                        (((this.csrs[0x300] || W.create(0, 0)).lo >>> 21) & 1)) {
+                        throw new Error("WFI prohibited by mstatus.TW");
+                    }
+                    // WFI is permitted to behave as a NOP; the host scheduler
+                    // advances virtual devices and checks interrupts per step.
                     value = null;
                 }
                 else throw new Error("Unsupported privileged instruction 0x" + ins.toString(16));
