@@ -248,6 +248,13 @@
         this.pc = W.create(this.ramBaseWord.hi, this.ramBaseWord.lo);
         this.halted = false;
         this.steps = 0;
+        /* Bounded instruction-bit decode cache. Cached records contain only immutable decode data. */
+        this._decodeCache = {};
+        this._decodeCacheKeys = new Array(4096);
+        this._decodeCacheNext = 0;
+        this._decodeCacheSize = 0;
+        this._decodeCacheHits = 0;
+        this._decodeCacheMisses = 0;
         this.output = "";
         this.onOutput = options.onOutput || null;
         this.uartBase = options.uartBase === undefined ? 0x10000000 : options.uartBase;
@@ -627,7 +634,7 @@
             return true;
         }
         var pc = this.pc;
-        var ins, rawInstruction, instructionLength = 4, firstHalf;
+        var ins, rawInstruction, instructionLength = 4, firstHalf, decoded;
         try {
             if ((pc.lo & 1) !== 0) {
                 this._enterTrap(0, pc, pc);
@@ -638,16 +645,51 @@
             if ((firstHalf & 3) !== 3) {
                 instructionLength = 2;
                 rawInstruction = firstHalf;
-                ins = decompressC(firstHalf);
-                if (ins === null) {
-                    this._enterTrap(2, W.fromUnsigned32(rawInstruction), pc);
-                    this.steps++;
-                    return true;
-                }
             } else {
                 rawInstruction = firstHalf | (this._loadVirtual16(W.add(pc, W.fromUnsigned32(2))) << 16);
-                ins = rawInstruction >>> 0;
             }
+            var decodeKey = "$" + instructionLength + ":" +
+                (instructionLength === 2 ? firstHalf : (rawInstruction >>> 0));
+            decoded = this._decodeCache[decodeKey];
+            if (decoded) {
+                this._decodeCacheHits++;
+            } else {
+                this._decodeCacheMisses++;
+                ins = instructionLength === 2 ? decompressC(firstHalf) : (rawInstruction >>> 0);
+                if (ins === null) {
+                    decoded = { illegal: true };
+                } else {
+                    decoded = {
+                        ins: ins,
+                        opcode: ins & 127,
+                        rd: (ins >>> 7) & 31,
+                        f3: (ins >>> 12) & 7,
+                        rs1: (ins >>> 15) & 31,
+                        rs2: (ins >>> 20) & 31,
+                        f7: ins >>> 25,
+                        immI: immI(ins),
+                        immS: immS(ins),
+                        immB: immB(ins),
+                        immU: immU(ins),
+                        immJ: immJ(ins)
+                    };
+                }
+                /* FIFO eviction bounds memory while retaining hot instruction decodes. */
+                if (this._decodeCacheSize === this._decodeCacheKeys.length) {
+                    delete this._decodeCache[this._decodeCacheKeys[this._decodeCacheNext]];
+                } else {
+                    this._decodeCacheSize++;
+                }
+                this._decodeCache[decodeKey] = decoded;
+                this._decodeCacheKeys[this._decodeCacheNext] = decodeKey;
+                this._decodeCacheNext = (this._decodeCacheNext + 1) % this._decodeCacheKeys.length;
+            }
+            if (decoded.illegal) {
+                this._enterTrap(2, W.fromUnsigned32(rawInstruction), pc);
+                this.steps++;
+                return true;
+            }
+            ins = decoded.ins;
         } catch (fetchError) {
             var fetchText = String(fetchError && fetchError.message || fetchError);
             if (fetchError && typeof fetchError.rv64TrapCause === "number") {
@@ -660,9 +702,9 @@
             this.steps++;
             return true;
         }
-        var opcode = ins & 127, rd = (ins >>> 7) & 31;
-        var f3 = (ins >>> 12) & 7, rs1 = (ins >>> 15) & 31;
-        var rs2 = (ins >>> 20) & 31, f7 = ins >>> 25;
+        var opcode = decoded.opcode, rd = decoded.rd;
+        var f3 = decoded.f3, rs1 = decoded.rs1;
+        var rs2 = decoded.rs2, f7 = decoded.f7;
         var a = this.regs[rs1], b = this.regs[rs2];
         var next = W.add(pc, W.fromUnsigned32(instructionLength));
         var value, address, take, shamt, status;
