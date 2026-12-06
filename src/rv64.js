@@ -318,7 +318,7 @@
                 W.and(value, mask)));
             return;
         }
-        if ((number >>> 10) === 3) {
+        if (number === 0x301 || (number >>> 10) === 3) {
             throw new Error("Write to read-only CSR 0x" + number.toString(16));
         }
         if (number === 0x300) value = W.create(0x0000000a, value.lo & 0x007e19aa);
@@ -845,7 +845,8 @@
                 var csrOld, csrSource, csrWrite = false;
                 if (!this._hasCSR(csrNumber)) throw new Error("Unsupported CSR 0x" + csrNumber.toString(16));
                 if (this.privilege < csrPrivilege) throw new Error("CSR privilege violation 0x" + csrNumber.toString(16));
-                if ((csrNumber >>> 10) === 3 && f3 !== 2 && f3 !== 3 && f3 !== 6 && f3 !== 7) {
+                if ((csrNumber === 0x301 || (csrNumber >>> 10) === 3) &&
+                    f3 !== 2 && f3 !== 3 && f3 !== 6 && f3 !== 7) {
                     throw new Error("Write to read-only CSR 0x" + csrNumber.toString(16));
                 }
                 csrOld = this.readCSR(csrNumber);
