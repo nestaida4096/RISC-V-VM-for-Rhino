@@ -147,7 +147,7 @@
             var vpn = [
                 (va.lo >>> 12) & 511,
                 (va.lo >>> 21) & 511,
-                ((va.hi & 0x7f) << 1) | ((va.lo >>> 30) & 1)
+                ((va.hi & 0x7f) << 2) | ((va.lo >>> 30) & 3)
             ];
             var rootPpn, tablePpn, level, pteAddress, pte, flags, ppn;
             var valid, readable, executable, globalMapping = false;
