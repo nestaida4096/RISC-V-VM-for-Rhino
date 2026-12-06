@@ -27,8 +27,15 @@ vm.writeCSR(0x180, W.create(0x80000000, 2));
 var va = W.fromUnsigned32(0x4000);
 var pa = vm.translateSv39(va, "fetch");
 assertEqual(W.toHex(pa), "0x0000000000005000", "three-level virtual-to-physical translation");
+assertEqual(vm.lastSv39Walk.outcome, "translated", "walk diagnostic records successful translation");
+assertEqual(vm.lastSv39Walk.steps.length, 3, "walk diagnostic records all three levels");
+assertEqual(vm.lastSv39Walk.leafLevel, 0, "walk diagnostic identifies level-zero leaf");
+assertEqual(W.toHex(vm.lastSv39Walk.physicalAddress), "0x0000000000005000",
+    "walk diagnostic records final physical address");
 assertEqual((vm.load64(W.fromUnsigned32(0x4020)).lo >>> 6) & 1, 1, "accessed bit set on fetch");
 vm.translateSv39(va, "store");
+assertEqual(vm.lastSv39Walk.outcome, "tlb-hit", "walk diagnostic identifies TLB hit");
+assertEqual(vm.lastSv39Walk.tlb, "hit", "walk diagnostic records TLB path");
 assertEqual((vm.load64(W.fromUnsigned32(0x4020)).lo >>> 7) & 1, 1, "dirty bit set on store");
 
 /* PTE changes require an address-specific SFENCE.VMA before reuse. */
@@ -41,6 +48,9 @@ assertThrows(function () { vm.translateSv39(va, "load"); }, 13, "U-mode supervis
 vm.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32(0));
 vm.sfenceVMA(va, null);
 assertThrows(function () { vm.translateSv39(va, "load"); }, 13, "invalid leaf PTE");
+assertEqual(vm.lastSv39Walk.outcome, "invalid-pte", "walk diagnostic identifies invalid PTE");
+assertEqual(vm.lastSv39Walk.failedLevel, 0, "walk diagnostic identifies failing page-table level");
+assertEqual(vm.lastSv39Walk.steps.length, 3, "failed walk retains traversed PTEs");
 
 /* Non-canonical virtual addresses are rejected in Sv39 mode. */
 assertThrows(function () {
