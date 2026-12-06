@@ -2,8 +2,8 @@
  * Executes an upstream OpenSBI FW_JUMP ELF in the RV64 interpreter.
  *
  * Build it first with tools/build-opensbi-fw-jump.sh.
- * The test uses Java NIO only as a GraalJS host-side binary file bridge;
- * emulator runtime modules remain Rhino-compatible ES5.
+ * The test loads a generated Base64 JavaScript image wrapper; emulator
+ * runtime modules remain Rhino-compatible ES5.
  */
 load("src/rv64-word.js");
 load("src/rv64.js");
@@ -89,6 +89,7 @@ eq(W.toHex(vm.regs[11]),W.toHex(dtbAddress),"a1 carries the DTB address");
 var maxSteps = 1000000;
 var firstIllegal = null;
 var firstTrap = null;
+var executionFault = null;
 var steps = 0;
 var handedOff = false;
 var beforePc, beforeCause, afterCause, ins16, rawInstruction;
@@ -98,9 +99,19 @@ for (steps=0; steps<maxSteps; steps++) {
         break;
     }
     beforePc=W.create(vm.pc.hi,vm.pc.lo);
+    if (W.compareUnsigned(beforePc,base)<0 ||
+        W.compareUnsigned(beforePc,W.add(base,W.fromUnsigned32(ramSize)))>=0) {
+        executionFault="PC left guest RAM before firmware handoff: "+W.toHex(beforePc);
+        break;
+    }
     beforeCause=W.create((vm.csrs[0x342]||W.create(0,0)).hi,
         (vm.csrs[0x342]||W.create(0,0)).lo);
-    ins16=vm.load16(beforePc);
+    try {
+        ins16=vm.load16(beforePc);
+    } catch (fetchError) {
+        executionFault="Cannot inspect instruction at "+W.toHex(beforePc)+": "+String(fetchError);
+        break;
+    }
     rawInstruction=(ins16&3)===3 ? vm.load32(beforePc) : ins16;
     vm.step();
     afterCause=vm.csrs[0x342]||W.create(0,0);
@@ -146,6 +157,7 @@ if (handedOff) {
         "no illegal instruction recorded";
     throw new Error("OpenSBI did not hand off within "+maxSteps+
         " steps; "+details+"; "+illegal+
+        "; execution fault="+(executionFault||"none")+
         "; current "+describeTrap(vm,vm.pc)+
         "; UART tail="+vm.output.substring(Math.max(0,vm.output.length-500)));
 }
