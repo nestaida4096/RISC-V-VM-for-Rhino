@@ -15,7 +15,7 @@ function pteFor(physicalAddress, flags) {
         W.fromUnsigned32(flags));
 }
 
-var base = W.create(1, 0x10000000); // 4 GiB + 256 MiB
+var base = W.create(0x00001000, 0x10000000); // Above the 16-TiB PPN[31:0] boundary
 var root = W.add(base, W.fromUnsigned32(0x1000));
 var level1 = W.add(base, W.fromUnsigned32(0x2000));
 var level0 = W.add(base, W.fromUnsigned32(0x3000));
