@@ -63,6 +63,16 @@ eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],4),3,"CLINT machine
 eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],8),2,"CLINT second CPU interrupt-controller phandle");
 eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],12),7,"CLINT machine timer interrupt cause");
 
+var minimal=parse(RV64FDT.createLinuxDTB({
+    memoryBase:memoryBase,memorySize:memorySize,includeSoc:false
+}));
+eq(minimal["/soc/clint@0000000002000000|reg"],undefined,
+    "minimal DTB does not advertise unimplemented CLINT");
+eq(minimal["/soc/serial@0000000010000000|reg"],undefined,
+    "minimal DTB does not advertise unimplemented UART");
+eq(minimal["/chosen|stdout-path"],undefined,
+    "minimal DTB does not advertise unavailable serial console");
+
 var vm=new RV64VM({ramBase:memoryBase,ramSize:0x20000});
 var written=RV64FDT.writeLinuxDTB(vm,W.add(memoryBase,W.fromUnsigned32(0x1000)),{
     memoryBase:memoryBase,memorySize:memorySize
