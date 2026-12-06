@@ -50,12 +50,13 @@ timerVm.writeCSR(0x304,W.fromUnsigned32(1<<7));
 timerVm.writeCSR(0x300,W.fromUnsigned32(1<<3));
 timerVm.store32(addr(0x1000),0x00100093);
 timerVm.store32(addr(0x1004),0x00100093);
-timerVm.store32(addr(0x02004000),2);
-timerVm.store32(addr(0x02004004),0);
+timerVm.store64(addr(0x02004000),W.fromUnsigned32(2));
 timerVm.step();
 eq(bit(timerVm.csrs[0x344].lo,7),0,"MTIP remains clear before compare");
 timerVm.step();
 eq(bit(timerVm.csrs[0x344].lo,7),1,"mtime reaching mtimecmp asserts MTIP");
+eq(W.toHex(timerVm.load64(addr(0x0200bff8))),"0x0000000000000002",
+ "RV64 reads the 64-bit mtime register");
 eq(timerVm.csrs[0x342].lo,7,"CLINT timer interrupt enters machine trap");
 
 /* CLINT MSIP follows the software interrupt register. */
