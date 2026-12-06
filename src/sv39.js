@@ -205,6 +205,7 @@
                 else kept.push(entry);
             }
             tlb = kept;
+            vm.tlbGeneration = (vm.tlbGeneration || 0) + 1;
         }
         function flushTLB() {
             stats.invalidations += tlb.length;
