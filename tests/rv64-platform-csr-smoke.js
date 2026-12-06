@@ -51,6 +51,36 @@ eq(vm.readCSR(0x3a2).lo, 0, "pmpcfg2 write ignored without PMP entries");
 eq(vm.readCSR(0x3b0).lo, 0, "pmpaddr0 write ignored without PMP entries");
 eq(vm.readCSR(0x3ef).lo, 0, "pmpaddr63 write ignored without PMP entries");
 
+/* The optional HPM facility is legally implemented as hardwired read-only zero. */
+var csrIndex;
+for (csrIndex = 3; csrIndex <= 31; csrIndex++) {
+    eq(vm.readCSR(0x320 + csrIndex).hi, 0, "mhpmevent" + csrIndex + " high reads zero");
+    eq(vm.readCSR(0x320 + csrIndex).lo, 0, "mhpmevent" + csrIndex + " low reads zero");
+    eq(vm.readCSR(0xb00 + csrIndex).hi, 0, "mhpmcounter" + csrIndex + " high reads zero");
+    eq(vm.readCSR(0xb00 + csrIndex).lo, 0, "mhpmcounter" + csrIndex + " low reads zero");
+    vm.writeCSR(0x320 + csrIndex, W.create(-1, -1));
+    vm.writeCSR(0xb00 + csrIndex, W.create(-1, -1));
+    eq(vm.readCSR(0x320 + csrIndex).lo, 0, "mhpmevent" + csrIndex + " writes ignored");
+    eq(vm.readCSR(0xb00 + csrIndex).lo, 0, "mhpmcounter" + csrIndex + " writes ignored");
+}
+
+/* The trigger module is present only as an empty module: no trigger is selected. */
+eq(vm.readCSR(0x7a0).lo, 0, "tselect selects no trigger");
+eq(vm.readCSR(0x7a1).lo, 0, "tdata1 reports no trigger");
+eq(vm.readCSR(0x7a2).lo, 0, "tdata2 reports no trigger");
+eq(vm.readCSR(0x7a3).lo, 0, "tdata3 reports no trigger");
+eq(vm.readCSR(0x7a4).lo, 1, "tinfo reports no trigger");
+vm.writeCSR(0x7a0, W.fromUnsigned32(5));
+vm.writeCSR(0x7a1, W.create(-1, -1));
+vm.writeCSR(0x7a2, W.create(-1, -1));
+vm.writeCSR(0x7a3, W.create(-1, -1));
+vm.writeCSR(0x7a4, W.create(-1, -1));
+eq(vm.readCSR(0x7a0).lo, 0, "tselect remains zero without triggers");
+eq(vm.readCSR(0x7a1).lo, 0, "tdata1 writes ignored without triggers");
+eq(vm.readCSR(0x7a2).lo, 0, "tdata2 writes ignored without triggers");
+eq(vm.readCSR(0x7a3).lo, 0, "tdata3 writes ignored without triggers");
+eq(vm.readCSR(0x7a4).lo, 1, "tinfo remains read-only");
+
 /* SXL and UXL are fixed to 64-bit and visible through sstatus/mstatus. */
 var mstatus = vm.readCSR(0x300);
 var sstatus = vm.readCSR(0x100);
@@ -78,4 +108,4 @@ vm.regs[1] = W.fromUnsigned32(0);
 vm.step();
 eq(vm.readCSR(0x342).lo, 2, "guest write to MISA traps illegal instruction");
 
-print("PASS: RV64 MISA, machine identity, mhartid, read-only CSR behavior, and SXL/UXL status fields");
+print("PASS: RV64 platform identity, PMP, HPM, empty trigger module, read-only CSR behavior, and SXL/UXL status fields");
