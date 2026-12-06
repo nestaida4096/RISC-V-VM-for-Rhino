@@ -254,8 +254,9 @@ integer CPU extensions. On a Linux build host, provide an RV64 cross compiler
 bash tools/build-opensbi-fw-jump.sh
 ```
 
-The script creates `dist/opensbi/fw_jump.elf` and records the build settings in
-`dist/opensbi/build-info.txt`. The firmware is linked at `0x80000000`, with
+The script creates `dist/opensbi/fw_jump.elf`, a Base64 JavaScript wrapper at
+`dist/opensbi/fw_jump-base64.js` for the restricted GraalJS runner, and records
+the build settings in `dist/opensbi/build-info.txt`. The firmware is linked at `0x80000000`, with
 the next-stage entry at `0x80200000`. Its FDT address is taken from incoming
 register `a1`, matching the VM handoff API.
 
@@ -266,8 +267,9 @@ configured GraalJS runner:
 java -cp "target/classes:target/graaljs/lib/*" GraalJsRunner tests/rv64-opensbi-upstream-smoke.js
 ```
 
-The test reads the ELF using GraalJS Java NIO host access, validates and loads
-its PT_LOAD segments, builds the VM DTB, then executes firmware instructions
+The test loads the generated JavaScript wrapper using the runner's existing
+`load()` function, decodes the ELF bytes without Java host interop, validates
+and loads its PT_LOAD segments, builds the VM DTB, then executes firmware instructions
 until OpenSBI hands off to the S-mode next-stage address. It is an integration
 test, not a claim of complete RISC-V or OpenSBI compatibility. Any unsupported
 instruction/CSR encountered before handoff is reported for targeted follow-up.
