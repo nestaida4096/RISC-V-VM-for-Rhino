@@ -1,0 +1,137 @@
+/*
+ * Executes an upstream OpenSBI FW_JUMP ELF in the RV64 interpreter.
+ *
+ * Build it first with tools/build-opensbi-fw-jump.sh.
+ * The test uses Java NIO only as a GraalJS host-side binary file bridge;
+ * emulator runtime modules remain Rhino-compatible ES5.
+ */
+load("src/rv64-word.js");
+load("src/rv64.js");
+load("src/rv64-fdt.js");
+load("src/rv64-uart16550.js");
+load("src/rv64-clint.js");
+load("src/rv64-plic.js");
+load("src/rv64-platform.js");
+load("src/rv64-elf.js");
+load("src/rv64-opensbi.js");
+
+var W = RV64Word;
+function eq(a,b,label){if(a!==b)throw new Error("FAIL "+label+": expected "+b+", got "+a);}
+function sameAddress(a,b){return W.equal(a,b);}
+function describeTrap(vm, pc) {
+    var cause = vm.csrs[0x342] || W.create(0,0);
+    var epc = vm.csrs[0x341] || W.create(0,0);
+    var value = vm.csrs[0x343] || W.create(0,0);
+    return "pc=" + W.toHex(pc) +
+        " privilege=" + vm.privilege +
+        " mcause=" + W.toHex(cause) +
+        " mepc=" + W.toHex(epc) +
+        " mtval=" + W.toHex(value);
+}
+if (typeof Java === "undefined" || typeof Java.type !== "function") {
+    throw new Error("This integration test requires GraalJS Java interop to read dist/opensbi/fw_jump.elf");
+}
+var Files = Java.type("java.nio.file.Files");
+var Paths = Java.type("java.nio.file.Paths");
+var imagePath = Paths.get("dist/opensbi/fw_jump.elf");
+if (!Files.isRegularFile(imagePath)) {
+    throw new Error("OpenSBI ELF not found: dist/opensbi/fw_jump.elf; run tools/build-opensbi-fw-jump.sh first");
+}
+var raw = Files.readAllBytes(imagePath);
+var firmwareBytes = new Array(raw.length);
+var bi;
+for (bi = 0; bi < raw.length; bi++) firmwareBytes[bi] = raw[bi] & 255;
+
+var base = W.fromUnsigned32(0x80000000);
+var ramSize = 128 * 1024 * 1024;
+var vm = new RV64VM({ramBase:base,ramSize:ramSize,hartId:0});
+var platform = RV64Platform.install(vm,{hartId:0});
+var dtbAddress = W.add(base,W.fromUnsigned32(ramSize - 0x10000));
+var dtb = RV64FDT.writeLinuxDTB(vm,dtbAddress,{
+    memoryBase:base,
+    memorySize:ramSize,
+    hartId:0,
+    includeSoc:true,
+    isa:"rv64imac_zicsr_zifencei",
+    bootargs:"console=ttyS0 earlycon=sbi"
+});
+var nextStage = W.add(base,W.fromUnsigned32(0x200000));
+vm.store32(nextStage,0x00100073); // EBREAK sentinel; execution stops before entering it.
+
+var validation = RV64OpenSBI.load(vm,firmwareBytes,{validateOnly:true});
+eq(validation.type,2,"upstream firmware is ELF64 ET_EXEC");
+eq(validation.machine,243,"upstream firmware targets RISC-V");
+if (W.compareUnsigned(validation.entry,base)<0) {
+    throw new Error("OpenSBI ELF entry is below guest RAM: "+W.toHex(validation.entry));
+}
+var firmware = RV64OpenSBI.load(vm,firmwareBytes);
+var boot = RV64OpenSBI.start(vm,firmware,dtbAddress);
+eq(boot.privilege,3,"firmware starts in M-mode");
+eq(W.toHex(vm.regs[10]),"0x0000000000000000","a0 carries hart 0");
+eq(W.toHex(vm.regs[11]),W.toHex(dtbAddress),"a1 carries the DTB address");
+
+var maxSteps = 1000000;
+var firstIllegal = null;
+var firstTrap = null;
+var steps = 0;
+var handedOff = false;
+var beforePc, beforeCause, afterCause, beforeMepc, ins16, rawInstruction;
+for (steps=0; steps<maxSteps; steps++) {
+    if (vm.privilege===1 && sameAddress(vm.pc,nextStage)) {
+        handedOff=true;
+        break;
+    }
+    beforePc=W.create(vm.pc.hi,vm.pc.lo);
+    beforeCause=W.create((vm.csrs[0x342]||W.create(0,0)).hi,
+        (vm.csrs[0x342]||W.create(0,0)).lo);
+    beforeMepc=W.create((vm.csrs[0x341]||W.create(0,0)).hi,
+        (vm.csrs[0x341]||W.create(0,0)).lo);
+    ins16=vm.load16(beforePc);
+    rawInstruction=(ins16&3)===3 ? vm.load32(beforePc) : ins16;
+    vm.step();
+    afterCause=vm.csrs[0x342]||W.create(0,0);
+    if (!firstTrap && !W.equal(afterCause,beforeCause)) {
+        firstTrap={pc:beforePc,cause:afterCause,mepc:vm.csrs[0x341]||W.create(0,0),
+            mtval:vm.csrs[0x343]||W.create(0,0),instruction:rawInstruction};
+    }
+    if (!firstIllegal && (afterCause.lo>>>0)===2 &&
+        W.equal(vm.csrs[0x341]||W.create(0,0),beforePc) &&
+        !W.equal(afterCause,beforeCause)) {
+        firstIllegal={pc:beforePc,instruction:rawInstruction};
+    }
+    if (vm.privilege===1 && sameAddress(vm.pc,nextStage)) {
+        handedOff=true;
+        steps++;
+        break;
+    }
+}
+print("OpenSBI ELF bytes: "+firmwareBytes.length);
+print("OpenSBI entry: "+W.toHex(validation.entry));
+print("OpenSBI PT_LOAD segments: "+validation.segments.length);
+for (bi=0;bi<validation.segments.length;bi++) {
+    var seg=validation.segments[bi];
+    print("  PT_LOAD["+bi+"] paddr="+W.toHex(seg.address)+
+        " vaddr="+W.toHex(seg.virtualAddress)+
+        " memsz="+seg.memorySize+" flags=0x"+seg.flags.toString(16));
+}
+print("DTB address: "+W.toHex(dtbAddress)+" size="+dtb.size);
+print("Executed steps: "+steps);
+if (handedOff) {
+    print("OpenSBI UART output: "+vm.output);
+    print("PASS: upstream OpenSBI FW_JUMP initialized the RV64 virt platform and handed off to S-mode");
+} else {
+    var details=firstTrap ?
+        ("first trap pc="+W.toHex(firstTrap.pc)+
+         " instruction=0x"+(firstTrap.instruction>>>0).toString(16)+
+         " mcause="+W.toHex(firstTrap.cause)+
+         " mepc="+W.toHex(firstTrap.mepc)+
+         " mtval="+W.toHex(firstTrap.mtval)) : "no trap recorded";
+    var illegal=firstIllegal ?
+        ("first illegal instruction pc="+W.toHex(firstIllegal.pc)+
+         " instruction=0x"+(firstIllegal.instruction>>>0).toString(16)) :
+        "no illegal instruction recorded";
+    throw new Error("OpenSBI did not hand off within "+maxSteps+
+        " steps; "+details+"; "+illegal+
+        "; current "+describeTrap(vm,vm.pc)+
+        "; UART tail="+vm.output.substring(Math.max(0,vm.output.length-500)));
+}
