@@ -186,7 +186,7 @@
             value = null;
             break;
         case 0x13: // OP-IMM
-            shamt = rs2;
+            shamt = (ins >>> 20) & 63;
             if (f3 === 0) value = W.add(a, immI(ins));
             else if (f3 === 2) value = W.fromUnsigned32(W.compareSigned(a, immI(ins)) < 0 ? 1 : 0);
             else if (f3 === 3) value = W.fromUnsigned32(W.compareUnsigned(a, immI(ins)) < 0 ? 1 : 0);
