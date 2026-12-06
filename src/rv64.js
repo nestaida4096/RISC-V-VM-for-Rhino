@@ -651,9 +651,10 @@
             var decodeSlot, decodeEntry;
             if (this._decodeCacheEnabled) {
                 /* Mix the instruction bits and length into a 4096-slot direct-mapped index. */
+                /* Fold all 32 instruction bits into the 12-bit slot index. */
                 decodeSlot = ((rawInstruction >>> 0) ^
-                    ((rawInstruction >>> 12) & 0xfffff) ^
-                    ((rawInstruction >>> 22) & 1023) ^ instructionLength) & 4095;
+                    (rawInstruction >>> 12) ^
+                    (rawInstruction >>> 24) ^ instructionLength) & 4095;
                 decodeEntry = this._decodeCache[decodeSlot];
                 decoded = decodeEntry &&
                     decodeEntry.rawInstruction === rawInstruction &&
