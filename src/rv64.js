@@ -50,6 +50,7 @@
         this.csrs = {};
         this.trapCount = 0;
         this.lastTrap = null;
+        this.tlbGeneration = 0;
         this._setCSR(0x300, W.create(0, 0));
         this._setCSR(0x305, W.create(0, 0));
         this._setCSR(0x341, W.create(0, 0));
@@ -184,6 +185,37 @@
         this.lastTrap = { cause: cause, interrupt: !!isInterrupt, value: value || W.create(0, 0), delegated: delegated, from: previous, to: this.privilege };
         this.trapCount++;
     };
+    RV64VM.prototype.flushTLB = function () {
+        this.tlbGeneration++;
+    };
+    RV64VM.prototype._translateAddress = function (address, access) {
+        if (typeof this.translateSv39 !== "function") return address;
+        return this.translateSv39(address, access);
+    };
+    RV64VM.prototype._loadVirtual8 = function (address) {
+        return this.load8(this._translateAddress(address, "load"));
+    };
+    RV64VM.prototype._loadVirtual16 = function (address) {
+        return this.load16(this._translateAddress(address, "load"));
+    };
+    RV64VM.prototype._loadVirtual32 = function (address, access) {
+        return this.load32(this._translateAddress(address, access || "load"));
+    };
+    RV64VM.prototype._loadVirtual64 = function (address) {
+        return this.load64(this._translateAddress(address, "load"));
+    };
+    RV64VM.prototype._storeVirtual8 = function (address, value) {
+        this.store8(this._translateAddress(address, "store"), value);
+    };
+    RV64VM.prototype._storeVirtual16 = function (address, value) {
+        this.store16(this._translateAddress(address, "store"), value);
+    };
+    RV64VM.prototype._storeVirtual32 = function (address, value) {
+        this.store32(this._translateAddress(address, "store"), value);
+    };
+    RV64VM.prototype._storeVirtual64 = function (address, value) {
+        this.store64(this._translateAddress(address, "store"), value);
+    };
     RV64VM.prototype._address = function (address, width) {
         var high = address.hi | 0;
         var low = address.lo >>> 0;
@@ -280,11 +312,16 @@
                 this.steps++;
                 return true;
             }
-            ins = this.load32(pc) >>> 0;
+            ins = this._loadVirtual32(pc, "fetch") >>> 0;
         } catch (fetchError) {
             var fetchText = String(fetchError && fetchError.message || fetchError);
-            if (fetchText.indexOf("RAM access") < 0 && fetchText.indexOf("physical address") < 0) throw fetchError;
-            this._enterTrap(1, pc, pc);
+            if (fetchError && typeof fetchError.rv64TrapCause === "number") {
+                this._enterTrap(fetchError.rv64TrapCause,
+                    fetchError.rv64FaultAddress || pc, pc);
+            } else {
+                if (fetchText.indexOf("RAM access") < 0 && fetchText.indexOf("physical address") < 0) throw fetchError;
+                this._enterTrap(1, pc, pc);
+            }
             this.steps++;
             return true;
         }
@@ -332,13 +369,13 @@
                 value = null;
                 break;
             }
-            if (f3 === 0) value = W.fromSigned32(sign(this.load8(address), 8));
-            else if (f3 === 1) value = W.fromSigned32(sign(this.load16(address), 16));
-            else if (f3 === 2) value = sext32(this.load32(address));
-            else if (f3 === 3) value = this.load64(address);
-            else if (f3 === 4) value = W.fromUnsigned32(this.load8(address));
-            else if (f3 === 5) value = W.fromUnsigned32(this.load16(address));
-            else if (f3 === 6) value = W.fromUnsigned32(this.load32(address));
+            if (f3 === 0) value = W.fromSigned32(sign(this._loadVirtual8(address), 8));
+            else if (f3 === 1) value = W.fromSigned32(sign(this._loadVirtual16(address), 16));
+            else if (f3 === 2) value = sext32(this._loadVirtual32(address));
+            else if (f3 === 3) value = this._loadVirtual64(address);
+            else if (f3 === 4) value = W.fromUnsigned32(this._loadVirtual8(address));
+            else if (f3 === 5) value = W.fromUnsigned32(this._loadVirtual16(address));
+            else if (f3 === 6) value = W.fromUnsigned32(this._loadVirtual32(address));
             else throw new Error("Illegal load funct3");
             break;
         case 0x23: // Stores
@@ -351,10 +388,10 @@
                 value = null;
                 break;
             }
-            if (f3 === 0) this.store8(address, b.lo);
-            else if (f3 === 1) this.store16(address, b.lo);
-            else if (f3 === 2) this.store32(address, b.lo);
-            else if (f3 === 3) this.store64(address, b);
+            if (f3 === 0) this._storeVirtual8(address, b.lo);
+            else if (f3 === 1) this._storeVirtual16(address, b.lo);
+            else if (f3 === 2) this._storeVirtual32(address, b.lo);
+            else if (f3 === 3) this._storeVirtual64(address, b);
             else throw new Error("Illegal store funct3");
             value = null;
             break;
@@ -406,7 +443,14 @@
             break;
         case 0x73:
             if (f3 === 0) {
-                if (ins === 0x00000073) {
+                if ((ins & 0xfe007fff) === 0x12000073) {
+                    if (this.privilege === 0) throw new Error("SFENCE.VMA requires S-mode or M-mode");
+                    if (this.privilege === 1 && ((this.csrs[0x300].lo >>> 20) & 1)) {
+                        throw new Error("SFENCE.VMA blocked by mstatus.TVM");
+                    }
+                    this.flushTLB();
+                    value = null;
+                } else if (ins === 0x00000073) {
                     this._enterTrap(this.privilege === 3 ? 11 : (this.privilege === 1 ? 9 : 8), W.create(0, 0), pc);
                     next = this.pc;
                     value = null;
@@ -471,7 +515,10 @@
             var errorText = String(instructionError && instructionError.message || instructionError);
             var trapCause = 2;
             var trapValue = W.fromUnsigned32(ins);
-            if (errorText.indexOf("RAM access") >= 0 || errorText.indexOf("physical address") >= 0) {
+            if (instructionError && typeof instructionError.rv64TrapCause === "number") {
+                trapCause = instructionError.rv64TrapCause;
+                trapValue = instructionError.rv64FaultAddress || address || W.create(0, 0);
+            } else if (errorText.indexOf("RAM access") >= 0 || errorText.indexOf("physical address") >= 0) {
                 trapCause = opcode === 0x23 ? 7 : (opcode === 0x03 ? 5 : 1);
                 trapValue = address || W.create(0, 0);
             } else if (errorText.indexOf("instruction address misaligned") >= 0) {
