@@ -49,7 +49,7 @@ function create(options){
   update();return rx.length;
  }
  return {read:read,write:write,pushInput:pushInput,getOutput:function(){return tx;},
-  get pendingInput(){return rx.length;},get irqPending(){return pending()!==1;}};
+  getPendingInput:function(){return rx.length;},isIRQPending:function(){return pending()!==1;}};
 }
 root.RV64UART16550={create:create};
 }(this));
