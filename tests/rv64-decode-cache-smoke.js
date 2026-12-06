@@ -25,6 +25,16 @@ assertEqual(loop._decodeCacheMisses, 2, "one initial decode per loop instruction
 assertEqual(loop._decodeCacheHits, 98, "loop instruction decodes reused");
 assertEqual(loop._decodeCacheSize, 2, "only two loop entries retained");
 
+/* The benchmark-only bypass must execute the same instruction semantics without caching. */
+var uncached = new RV64VM({ ramBase: 0x1000, ramSize: 0x10000, decodeCache: false });
+uncached.loadProgram([0x00100093]); // addi x1,x0,1
+uncached.step();
+uncached.pc = W.fromUnsigned32(0x1000);
+uncached.step();
+assertEqual(uncached.regs[1].lo, 1, "cache-disabled execution result");
+assertEqual(uncached._decodeCacheHits, 0, "cache-disabled mode records no hits");
+assertEqual(uncached._decodeCacheSize, 0, "cache-disabled mode stores no entries");
+
 /* Rewriting an instruction at the same address must select a different decode key. */
 var rewrite = new RV64VM({ ramBase: 0x1000, ramSize: 0x10000 });
 rewrite.store32(W.fromUnsigned32(0x1000), 0x00100093); // addi x1,x0,1
