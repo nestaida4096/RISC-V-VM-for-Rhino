@@ -251,7 +251,7 @@ integer CPU extensions. On a Linux build host, provide an RV64 cross compiler
 (for example, `riscv64-linux-gnu-gcc`) and run:
 
 ```sh
-./tools/build-opensbi-fw-jump.sh
+bash tools/build-opensbi-fw-jump.sh
 ```
 
 The script creates `dist/opensbi/fw_jump.elf` and records the build settings in
