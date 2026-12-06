@@ -21,7 +21,7 @@ var level1 = W.add(base, W.fromUnsigned32(0x2000));
 var level0 = W.add(base, W.fromUnsigned32(0x3000));
 var codePage = W.add(base, W.fromUnsigned32(0x5000));
 var dataPage = W.add(base, W.fromUnsigned32(0x7000));
-var vm = new RV64VM({ ramBase: base, ramSize: 0x10000 });
+var vm = new RV64VM({ ramBase: base, ramSize: 0x10000, privilege: 0 });
 RV64Sv39.install(vm);
 
 /* Three-level page tables themselves reside above 4 GiB. */
