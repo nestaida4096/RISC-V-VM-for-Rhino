@@ -94,5 +94,5 @@ VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStag
 - 共通VM設定モデル src/vm-config.js を追加し、入力型、CPU／メモリ／ファームウェア／ストレージ／表示／音声／ネットワーク／起動順序を正規化・検証する。
 - 設定モデルのsmoke test tests/vm-config-smoke.js を追加。従来版はGraalJSホストランナーで成功済み。今回拡張した入力型・重複起動順序などの追加ケースは、更新後の実行確認が未完了。
 - Stage 1は完了。src/vm-config-rv32.js のRV32接続アダプターは実装済み。2026-12-06に tests/vm-config-smoke.js、tests/rv32-smoke.js、tests/vm-config-rv32-adapter-smoke.js がGraalJSで全てPASS。
-- Stage 2は実装開始。src/rv64-word.js にES5互換の64bitペア演算（加減算、ビット演算、シフト、符号付き／符号なし比較、符号拡張・ゼロ拡張）を追加し、tests/rv64-word-smoke.js を用意した。GraalJSでの実行確認は未完了。RV64 CPU本体、特権機能、Sv39、ELF64、RV64 Linux起動は未実装。
+- Stage 2は実装中。src/rv64-word.js にES5互換の64bitペア演算を実装し、2026-12-06にtests/rv64-word-smoke.jsがGraalJSでPASS。src/rv64.jsに独立した初期RV64Iインタプリタを追加し、tests/rv64-smoke.jsを用意したが、GraalJSでの実行確認は未完了。現在のRV64コアは基本整数演算・分岐・ロード／ストア・EBREAKの初期範囲であり、物理メモリバスは32bitアドレスに制限。特権機能、CSR/trap/割り込み、Sv39、A/M拡張、圧縮命令、ELF64、RV64 Linux起動は未実装。
 - Stage 3～4は未実装。VirtIO Block、ISO解析、OpenSBIバイナリロード、EDK2起動、UEFI変数ストアは存在しない。
