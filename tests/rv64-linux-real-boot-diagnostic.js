@@ -104,6 +104,58 @@ var bootInfo = RV64LinuxImage.prepare(machine, kernelBytes, initrdBytes, {
 var boot = RV64OpenSBI.launchLinux(machine, firmwareBytes, bootInfo);
 var vm = machine.vm;
 /*
+ * Capture the architectural transition into Sv39 and the exact root PTE
+ * involved in the first Linux fetch fault. Keep these events independently
+ * of the bounded general memory-write log below.
+ */
+var satpEvents = [];
+var sfenceEvents = [];
+var rootPteEvents = [];
+var pcTransitionEvents = [];
+var watchedRootPteAddress = W.fromUnsigned32(0x81725010);
+var originalWriteCSR = vm.writeCSR;
+vm.writeCSR = function (number, value) {
+    if (number === 0x180) {
+        satpEvents.push({
+            pc: W.create(vm.pc.hi, vm.pc.lo),
+            privilege: vm.privilege,
+            oldValue: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
+                (vm.csrs[0x180] || W.create(0, 0)).lo),
+            newValue: W.create(value.hi, value.lo),
+            tlbEntriesBefore: vm.getTLBEntryCount ? vm.getTLBEntryCount() : -1
+        });
+    }
+    return originalWriteCSR.call(vm, number, value);
+};
+if (typeof vm.sfenceVMA === "function") {
+    var originalSfenceVMA = vm.sfenceVMA;
+    vm.sfenceVMA = function (va, asid) {
+        sfenceEvents.push({
+            pc: W.create(vm.pc.hi, vm.pc.lo),
+            privilege: vm.privilege,
+            va: va ? W.create(va.hi, va.lo) : null,
+            asid: asid === undefined ? null : asid,
+            entriesBefore: vm.getTLBEntryCount ? vm.getTLBEntryCount() : -1
+        });
+        var result = originalSfenceVMA.call(vm, va, asid);
+        sfenceEvents[sfenceEvents.length - 1].entriesAfter =
+            vm.getTLBEntryCount ? vm.getTLBEntryCount() : -1;
+        return result;
+    };
+}
+var originalStore64 = vm.store64;
+vm.store64 = function (address, value) {
+    if (W.equal(address, watchedRootPteAddress)) {
+        rootPteEvents.push({
+            pc: W.create(vm.pc.hi, vm.pc.lo),
+            privilege: vm.privilege,
+            kind: "store64",
+            value: W.create(value.hi, value.lo)
+        });
+    }
+    return originalStore64.call(vm, address, value);
+};
+/*
  * Track writes in the kernel's upper image/BSS window. The first failing
  * SATP root observed in the current boot is 0x81725000; this window lets the
  * diagnostic distinguish an absent page-table write from a bad read path.
@@ -144,7 +196,19 @@ var beforeTrapCount, trap;
 for (steps = 0; steps < maxSteps; steps++) {
     if (vm.privilege === 1 && W.equal(vm.pc, bootInfo.kernelEntry)) handedOff = true;
     beforeTrapCount = vm.trapCount || 0;
+    var pcBeforeStep = W.create(vm.pc.hi, vm.pc.lo);
+    var privilegeBeforeStep = vm.privilege;
     vm.step();
+    if (pcTransitionEvents.length < 64 &&
+        ((pcBeforeStep.hi >>> 16) !== (vm.pc.hi >>> 16) ||
+         ((pcBeforeStep.hi & 0x80000000) === 0 && (vm.pc.hi & 0x80000000) !== 0))) {
+        pcTransitionEvents.push({
+            from: pcBeforeStep, to: W.create(vm.pc.hi, vm.pc.lo),
+            privilegeBefore: privilegeBeforeStep, privilegeAfter: vm.privilege,
+            satp: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
+                (vm.csrs[0x180] || W.create(0, 0)).lo)
+        });
+    }
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap) {
         trap = vm.lastTrap;
         trapCounts[trap.cause] = (trapCounts[trap.cause] || 0) + 1;
@@ -182,6 +246,38 @@ if (fault) {
         " stvec=" + wordHex(vm.csrs[0x105]) +
         " satp=" + wordHex(vm.csrs[0x180]));
     printWalk(fault.trace);
+
+print("SATP writes=" + satpEvents.length);
+for (var satpIndex = 0; satpIndex < satpEvents.length; satpIndex++) {
+    var satpEvent = satpEvents[satpIndex];
+    print("  SATP pc=" + wordHex(satpEvent.pc) +
+        " privilege=" + satpEvent.privilege +
+        " old=" + wordHex(satpEvent.oldValue) +
+        " new=" + wordHex(satpEvent.newValue) +
+        " tlbBefore=" + satpEvent.tlbEntriesBefore);
+}
+print("SFENCE.VMA executions=" + sfenceEvents.length);
+for (var sfenceIndex = 0; sfenceIndex < sfenceEvents.length; sfenceIndex++) {
+    var sfenceEvent = sfenceEvents[sfenceIndex];
+    print("  SFENCE pc=" + wordHex(sfenceEvent.pc) +
+        " privilege=" + sfenceEvent.privilege +
+        " va=" + (sfenceEvent.va ? wordHex(sfenceEvent.va) : "all") +
+        " asid=" + (sfenceEvent.asid === null ? "all" : sfenceEvent.asid) +
+        " tlb=" + sfenceEvent.entriesBefore + "->" + sfenceEvent.entriesAfter);
+}
+print("Root PTE[2] writes=" + rootPteEvents.length);
+for (var rootEventIndex = 0; rootEventIndex < rootPteEvents.length; rootEventIndex++) {
+    var rootEvent = rootPteEvents[rootEventIndex];
+    print("  " + rootEvent.kind + " pc=" + wordHex(rootEvent.pc) +
+        " privilege=" + rootEvent.privilege + " value=" + wordHex(rootEvent.value));
+}
+print("PC transitions=" + pcTransitionEvents.length);
+for (var pcEventIndex = 0; pcEventIndex < pcTransitionEvents.length; pcEventIndex++) {
+    var pcEvent = pcTransitionEvents[pcEventIndex];
+    print("  PC " + wordHex(pcEvent.from) + " -> " + wordHex(pcEvent.to) +
+        " privilege=" + pcEvent.privilegeBefore + "->" + pcEvent.privilegeAfter +
+        " satp=" + wordHex(pcEvent.satp));
+}
     var rootTable = W.fromUnsigned32(0x81725000);
     var nonzeroRootEntries = [];
     for (var pteIndex = 0; pteIndex < 512; pteIndex++) {
