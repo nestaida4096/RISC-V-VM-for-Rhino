@@ -149,7 +149,7 @@
         }
         source.network = network;
 
-        source.bootOrder = source.bootOrder || ["cdrom", "disk"];
+        source.bootOrder = source.bootOrder === undefined ? ["cdrom", "disk"] : source.bootOrder;
         if (Object.prototype.toString.call(source.bootOrder) !== "[object Array]") {
             fail("bootOrder must be an array");
         }
