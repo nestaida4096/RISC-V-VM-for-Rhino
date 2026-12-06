@@ -1,17 +1,19 @@
 # RISC-V VM for Rhino
 
-Pure JavaScript RISC-V machine intended to run in Rhino. The host runtime is
+Pure JavaScript RISC-V machine with an ES5-compatible core. The host runtime is
 provided separately; this repository contains the emulator and boot support,
-not a filesystem or process launcher.
+not a filesystem or process launcher. Current Linux boot and smoke-test
+verification uses the GraalJS host runner; Rhino compatibility is a source-level
+goal, not the test command used by this project workflow.
 
 For a guided explanation of the project structure, Linux guest operation,
 interactive serial I/O, measured performance, and current verification status,
 see the [Japanese project overview](docs/PROJECT_OVERVIEW.ja.md).
 
 The RV64 / ISO / firmware expansion is tracked in the
-[RV64・UEFI implementation roadmap](docs/RV64-UEFI-ROADMAP.ja.md). The shared
-configuration model is an initial foundation only; RV64 execution, virtual
-storage, ISO boot, OpenSBI loading, and EDK2 UEFI boot are not yet implemented.
+[RV64・UEFI implementation roadmap](docs/RV64-UEFI-ROADMAP.ja.md). The shared configuration model is only a partial Stage 1 foundation. The RV32
+configuration adapter and the Stage 2–4 execution, storage, ISO, and firmware
+backends are not yet implemented.
 
 ## Shared VM configuration model
 
@@ -35,15 +37,21 @@ var config = RVVMConfig.normalize({
 This model validates configuration data only. It does not instantiate an RV64
 CPU, open ISO files, or provide the selected firmware/device backends.
 
-Run its focused smoke test from the repository root with Rhino:
+Run its focused smoke test from the repository root with the configured GraalJS
+host runner (the runner class and GraalJS JARs are supplied by the host setup,
+not tracked in this repository):
 
-```sh
-rhino src/vm-config.js tests/vm-config-smoke.js
+```powershell
+java -cp ".\\target\\classes;.\\target\\graaljs\\lib\\*" GraalJsRunner tests/vm-config-smoke.js
 ```
+
+The runner registers the ES5 `load()` and `print()` host functions used by the
+test. This command is for the Windows PowerShell classpath layout; adapt the
+classpath separator and paths for other hosts.
 
 ## Module load order
 
-Load these scripts in the listed order from the Rhino host:
+Load these scripts in the listed order from the JavaScript host runtime:
 
 1. `src/rv32.js`
 2. `src/rv32-privileged.js`
