@@ -42,7 +42,7 @@ host runner (the runner class and GraalJS JARs are supplied by the host setup,
 not tracked in this repository):
 
 ```powershell
-java -cp ".\\target\\classes;.\\target\\graaljs\\lib\\*" GraalJsRunner tests/vm-config-smoke.js
+java -cp ".\target\classes;.\target\graaljs\\lib\\*" GraalJsRunner tests/vm-config-smoke.js
 ```
 
 The runner registers the ES5 `load()` and `print()` host functions used by the
