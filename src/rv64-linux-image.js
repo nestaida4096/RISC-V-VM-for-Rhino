@@ -77,6 +77,20 @@
                 machine.vm.store8(W.add(address, fromSafeNumber(i)), bytes[i] & 255);
             }
         }
+        function zeroBytes(address, length) {
+            var i;
+            for (i = 0; i < length; i++) {
+                machine.vm.store8(W.add(address, fromSafeNumber(i)), 0);
+            }
+        }
+        function toSafeNumber(value, label) {
+            var number = value.hi * 4294967296 + (value.lo >>> 0);
+            if (number < 0 || number > 9007199254740991 ||
+                Math.floor(number) !== number) {
+                throw new Error(label + " exceeds the safe integer range");
+            }
+            return number;
+        }
 
         /* Linux RISC-V Image header: magic2 is the current 0.2 signature. */
         if (u32(0x38) !== 0x05435352) {
@@ -201,6 +215,16 @@
 
         /* No guest RAM is changed until every image and overlap check succeeds. */
         writeBytes(kernelAddress, kernelBytes);
+        /*
+         * The Linux Image header's image_size describes the in-memory image,
+         * not just the bytes present in the file. The tail contains BSS and
+         * must be zeroed before the kernel's early page tables/data are used.
+         */
+        var kernelFileEnd = addChecked(kernelAddress,
+            fromSafeNumber(kernelBytes.length), "Linux kernel file end");
+        var kernelBssSize = toSafeNumber(
+            W.subtract(kernelEnd, kernelFileEnd), "Linux kernel BSS size");
+        if (kernelBssSize > 0) zeroBytes(kernelFileEnd, kernelBssSize);
         if (initrdBytes.length) writeBytes(initrdAddress, initrdBytes);
         writeBytes(dtbAddress, dtbBytes);
 
