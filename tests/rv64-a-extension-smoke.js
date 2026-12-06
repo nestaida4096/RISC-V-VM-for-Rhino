@@ -148,6 +148,21 @@ vm.loadProgram([atomic(0, 4, 3, 1, 2, 0, 0)]);
 vm.step();
 eq(vm.readCSR(0x342).lo, 6, "misaligned AMO.W store-address-misaligned trap");
 
+/* Reserved LR and AMO encodings trap as illegal instructions. */
+vm = makeVm();
+vm.regs[1] = W.fromUnsigned32(0x1800);
+vm.writeCSR(0x305, W.fromUnsigned32(0x1100));
+vm.loadProgram([atomic(2, 4, 3, 1, 2, 0, 0)]);
+vm.step();
+eq(vm.readCSR(0x342).lo, 2, "LR with nonzero rs2 is illegal");
+
+vm = makeVm();
+vm.regs[1] = W.fromUnsigned32(0x1800);
+vm.writeCSR(0x305, W.fromUnsigned32(0x1100));
+vm.loadProgram([atomic(6, 4, 3, 1, 2, 0, 0)]);
+vm.step();
+eq(vm.readCSR(0x342).lo, 2, "reserved AMO funct5 is illegal");
+
 /* Sv39 AMO requires both read and write permission and sets A/D bits. */
 vm = new RV64VM({ ramBase: 0x1000, ramSize: 0x20000, privilege: 0 });
 RV64Sv39.install(vm);
