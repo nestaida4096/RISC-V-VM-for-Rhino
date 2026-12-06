@@ -124,7 +124,9 @@
         }
 
         vm.translateSv39 = translate;
-        vm.flushTLB = function () {};
+        if (typeof vm.flushTLB !== "function") {
+            vm.flushTLB = function () { vm.tlbGeneration = (vm.tlbGeneration || 0) + 1; };
+        }
         return vm;
     }
 
