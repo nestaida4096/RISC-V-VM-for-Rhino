@@ -170,7 +170,10 @@
                 valid = (flags & 1) !== 0;
                 readable = (flags & 2) !== 0;
                 executable = (flags & 8) !== 0;
-                if (!valid || ((flags & 4) && !readable)) pageFault(access, va, "invalid PTE");
+                if (!valid || ((flags & 4) && !readable)) pageFault(access, va,
+                    "invalid PTE at level " + level + " address=0x" + W.toHex(pteAddress) +
+                    " value=0x" + W.toHex(pte) + " vpn=" + vpn[level] +
+                    " flags=0x" + flags.toString(16));
                 if (!readable && !executable) {
                     if (level === 0) pageFault(access, va, "non-leaf PTE at level zero");
                     if ((pte.hi & 0xffc00000) !== 0) {
