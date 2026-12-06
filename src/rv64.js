@@ -448,7 +448,10 @@
                     if (this.privilege === 1 && ((this.csrs[0x300].lo >>> 20) & 1)) {
                         throw new Error("Illegal SFENCE.VMA: blocked by mstatus.TVM");
                     }
-                    this.flushTLB();
+                    this.sfenceVMA(
+                        rs1 === 0 ? null : this.regs[rs1],
+                        rs2 === 0 ? null : (this.regs[rs2].lo & 0xffff));
+                    if (typeof this.sfenceVMA !== "function") this.flushTLB();
                     value = null;
                 } else if (ins === 0x00000073) {
                     this._enterTrap(this.privilege === 3 ? 11 : (this.privilege === 1 ? 9 : 8), W.create(0, 0), pc);
