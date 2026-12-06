@@ -44,6 +44,9 @@
             }
             return result;
         }
+        function fromSafeNumber(value) {
+            return W.create(Math.floor(value / 4294967296), value >>> 0);
+        }
         function pair(value, label) {
             if (value && typeof value.hi === "number" && typeof value.lo === "number") {
                 return W.create(value.hi, value.lo);
@@ -139,7 +142,7 @@
             if ((segments[i].flags & 1) &&
                 W.compareUnsigned(entry, segments[i].virtualAddress) >= 0 &&
                 W.compareUnsigned(entry, W.add(segments[i].virtualAddress,
-                    W.fromUnsigned32(segments[i].memorySize))) < 0) {
+                    fromSafeNumber(segments[i].memorySize))) < 0) {
                 entryInExecutableSegment = true;
                 break;
             }
