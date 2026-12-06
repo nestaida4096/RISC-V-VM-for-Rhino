@@ -149,6 +149,7 @@ vm = new RV64VM({ ramBase: 0x1000, ramSize: 0x20000, privilege: 0 });
 RV64Sv39.install(vm);
 vm.store64(W.fromUnsigned32(0x2000), W.fromUnsigned32((3 << 10) | 1));
 vm.store64(W.fromUnsigned32(0x3000), W.fromUnsigned32((4 << 10) | 1));
+vm.store64(W.fromUnsigned32(0x4028), W.fromUnsigned32((5 << 10) | 0x5b)); // U, R, X, V code page
 vm.store64(W.fromUnsigned32(0x4030), W.fromUnsigned32((7 << 10) | 0x17)); // U, R, W, V
 vm.store64(W.fromUnsigned32(0x7000), W.fromUnsigned32(4));
 vm.writeCSR(0x180, W.create(0x80000000, 2));
