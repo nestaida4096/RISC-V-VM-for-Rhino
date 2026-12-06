@@ -658,7 +658,7 @@
                 decoded = decodeEntry &&
                     decodeEntry.rawInstruction === rawInstruction &&
                     decodeEntry.instructionLength === instructionLength ?
-                    decodeEntry.decoded : null;
+                    decodeEntry : null;
             } else {
                 decoded = null;
             }
@@ -690,11 +690,10 @@
                 }
                 if (this._decodeCacheEnabled) {
                     if (!decodeEntry) this._decodeCacheSize++;
-                    this._decodeCache[decodeSlot] = {
-                        rawInstruction: rawInstruction,
-                        instructionLength: instructionLength,
-                        decoded: decoded
-                    };
+                    /* Keep the signature on the decoded record itself: one object per entry. */
+                    decoded.rawInstruction = rawInstruction;
+                    decoded.instructionLength = instructionLength;
+                    this._decodeCache[decodeSlot] = decoded;
                 }
             }
             if (decoded.illegal) {
