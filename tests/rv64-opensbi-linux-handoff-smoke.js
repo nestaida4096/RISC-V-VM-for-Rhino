@@ -17,7 +17,7 @@ function put16(a,o,v){a[o]=v&255;a[o+1]=(v>>>8)&255;}
 function put32(a,o,v){a[o]=v&255;a[o+1]=(v>>>8)&255;a[o+2]=(v>>>16)&255;a[o+3]=(v>>>24)&255;}
 function put64(a,o,v){put32(a,o,v.lo);put32(a,o+4,v.hi);}
 function firmwareELF(base){
- var a=new Array(0x114),i,code=[0x800012b7,0x34129073,0x80000313,0x30031073,0x30200073];
+ var a=new Array(0x118),i,code=[0x800012b7,0x34129073,0x00001337,0x80030313,0x30031073,0x30200073];
  for(i=0;i<a.length;i++)a[i]=0;
  a[0]=0x7f;a[1]=0x45;a[2]=0x4c;a[3]=0x46;a[4]=2;a[5]=1;a[6]=1;
  put16(a,16,2);put16(a,18,243);put32(a,20,1);
@@ -28,7 +28,7 @@ function firmwareELF(base){
  put64(a,72,W.fromUnsigned32(0x100));
  put64(a,80,W.add(base,W.fromUnsigned32(0x4000)));
  put64(a,88,W.add(base,W.fromUnsigned32(0x4000)));
- put64(a,96,W.fromUnsigned32(20));put64(a,104,W.fromUnsigned32(20));
+ put64(a,96,W.fromUnsigned32(24));put64(a,104,W.fromUnsigned32(24));
  put64(a,112,W.fromUnsigned32(0x1000));
  for(i=0;i<code.length;i++)put32(a,0x100+i*4,code[i]);
  return a;
@@ -52,10 +52,10 @@ var bootInfo={
 };
 var boot=RV64OpenSBI.launchLinux(machine,firmwareELF(base),bootInfo);
 eq(vm.privilege,3,"firmware starts in M-mode");
-var result=RV64OpenSBI.run(boot,8);
+var result=RV64OpenSBI.run(boot,9);
 eq(vm.privilege,1,"firmware MRET transfers control to S-mode");
 eq(W.toHex(vm.pc),W.toHex(W.add(kernelEntry,W.fromUnsigned32(12))),
  "S-mode kernel executed three instructions");
 eq(vm.output,"A","S-mode kernel writes through MMIO UART");
-eq(result.steps,8,"firmware and kernel execute in one VM run loop");
+eq(result.steps,9,"firmware and kernel execute in one VM run loop");
 print("PASS: integrated firmware/kernel memory reservations, M-mode firmware execution, MRET to S-mode, and S-mode MMIO UART output");
