@@ -57,15 +57,13 @@
             return (ppn.lo & mask) !== 0;
         }
         function applySuperpageVPN(ppn, level, va) {
-            var result = W.create(ppn.hi, ppn.lo);
-            if (level === 2) {
-                result.lo = (result.lo & ~0x3ffff) |
-                    (((va.lo >>> 21) & 511) << 9) |
-                    ((va.lo >>> 12) & 511);
-            } else if (level === 1) {
-                result.lo = (result.lo & ~0x1ff) | ((va.lo >>> 12) & 511);
-            }
-            return result;
+            /*
+             * Superpage PPN alignment is checked during the walk. The
+             * corresponding VPN bits are already represented by the
+             * superpage byte offset, so merging them into PPN here would
+             * count those bits twice when physicalAddress adds the offset.
+             */
+            return W.create(ppn.hi, ppn.lo);
         }
         function pageShift(level) { return level === 2 ? 30 : (level === 1 ? 21 : 12); }
         function virtualBase(va, shift) {
