@@ -666,13 +666,16 @@
                         f3: (ins >>> 12) & 7,
                         rs1: (ins >>> 15) & 31,
                         rs2: (ins >>> 20) & 31,
-                        f7: ins >>> 25,
-                        immI: decoded.immI,
-                        immS: decoded.immS,
-                        immB: decoded.immB,
-                        immU: decoded.immU,
-                        immJ: decoded.immJ
+                        f7: ins >>> 25
                     };
+                    /* Materialize only the immediate format used by this opcode. */
+                    if (decoded.opcode === 0x67 || decoded.opcode === 0x03 ||
+                        decoded.opcode === 0x13) decoded.immI = immI(ins);
+                    else if (decoded.opcode === 0x23) decoded.immS = immS(ins);
+                    else if (decoded.opcode === 0x63) decoded.immB = immB(ins);
+                    else if (decoded.opcode === 0x37 || decoded.opcode === 0x17) {
+                        decoded.immU = immU(ins);
+                    } else if (decoded.opcode === 0x6f) decoded.immJ = immJ(ins);
                 }
                 /* FIFO eviction bounds memory while retaining hot instruction decodes. */
                 if (this._decodeCacheSize === this._decodeCacheKeys.length) {
