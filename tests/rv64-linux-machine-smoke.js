@@ -34,6 +34,15 @@ function makeElf(base){
     return a;
 }
 function be32(a,o){return (((a[o]<<24)>>>0)|(a[o+1]<<16)|(a[o+2]<<8)|a[o+3])>>>0;}
+function containsAscii(a,text){
+    var i,j,ok;
+    for(i=0;i<=a.length-text.length;i++){
+        ok=true;
+        for(j=0;j<text.length;j++)if(a[i+j]!==text.charCodeAt(j)){ok=false;break;}
+        if(ok)return true;
+    }
+    return false;
+}
 var base=W.create(0x00000002,0x10000000);
 var machine=RV64LinuxMachine.create({ramBase:base,ramSize:0x04000000});
 var initrd=[0x49,0x4e,0x49,0x54,0x52,0x44];
@@ -51,6 +60,11 @@ eq(be32([
     machine.vm.load8(W.add(prepared.dtbAddress,W.fromUnsigned32(3)))
 ],0),0xd00dfeed,"DTB copied at returned address");
 eq(prepared.firmwareHandoffRequired,true,"firmware handoff explicitly required");
+var dtbBytes=[];
+for(var di=0;di<prepared.dtbSize;di++)dtbBytes.push(machine.vm.load8(W.add(prepared.dtbAddress,W.fromUnsigned32(di))));
+eq(containsAscii(dtbBytes,"serial@0000000010000000"),true,"DTB advertises mapped NS16550A");
+eq(containsAscii(dtbBytes,"clint@0000000002000000"),true,"DTB advertises mapped CLINT");
+eq(containsAscii(dtbBytes,"plic@000000000c000000"),true,"DTB advertises mapped PLIC");
 eq(machine.vm.mmioDevices.length,3,"virt platform maps UART, CLINT, and PLIC");
 eq(machine.platform.addresses.uart,0x10000000,"UART platform address");
 eq(machine.platform.addresses.clint,0x02000000,"CLINT platform address");
@@ -70,4 +84,8 @@ throws(function(){
         dtbAddress:W.add(base,W.fromUnsigned32(0x2000))
     });
 },"DTB/kernel overlap rejected");
+throws(function(){
+    RV64LinuxMachine.create({ramBase:base,ramSize:0x04000000,
+        hartId:0,platform:{hartId:1}});
+},"VM/platform hart identity mismatch rejected");
 print("PASS: RV64 Linux image assembly, high-address ELF/initrd/DTB placement, overlap checks, and explicit firmware handoff boundary");
