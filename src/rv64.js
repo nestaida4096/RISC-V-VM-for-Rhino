@@ -239,6 +239,7 @@
         }
         this.ramPageSize = 4096;
         this.ramPages = {};
+        this.mmioDevices = [];
         this.regs = new Array(32);
         this.pc = W.create(this.ramBaseWord.hi, this.ramBaseWord.lo);
         this.halted = false;
@@ -427,6 +428,42 @@
     RV64VM.prototype._storeVirtual64 = function (address, value) {
         this.store64(this._translateAddress(address, "store"), value);
     };
+    RV64VM.prototype.mapMMIO = function (base, size, device) {
+        var start = typeof base === "number" ? W.fromUnsigned32(base) : W.create(base.hi, base.lo);
+        if (typeof size !== "number" || size < 1 || Math.floor(size) !== size ||
+            !device || typeof device.read !== "function" || typeof device.write !== "function") {
+            throw new Error("Invalid MMIO mapping");
+        }
+        var end = W.add(start, W.fromUnsigned32(size));
+        var i, item;
+        for (i = 0; i < this.mmioDevices.length; i++) {
+            item = this.mmioDevices[i];
+            if (W.compareUnsigned(start, item.end) < 0 &&
+                W.compareUnsigned(item.base, end) < 0) throw new Error("Overlapping MMIO mapping");
+        }
+        this.mmioDevices.push({ base: start, end: end, size: size, device: device });
+        return device;
+    };
+    RV64VM.prototype._findMMIO = function (address, width) {
+        var i, item, end = W.add(address, W.fromUnsigned32(width));
+        for (i = 0; i < this.mmioDevices.length; i++) {
+            item = this.mmioDevices[i];
+            if (W.compareUnsigned(address, item.base) >= 0 &&
+                W.compareUnsigned(end, item.end) <= 0) {
+                var delta = W.subtract(address, item.base);
+                if (delta.hi !== 0) throw new Error("MMIO offset exceeds 32-bit device window");
+                return { device: item.device, offset: delta.lo >>> 0 };
+            }
+        }
+        return null;
+    };
+    RV64VM.prototype._tickDevices = function () {
+        var i, device;
+        for (i = 0; i < this.mmioDevices.length; i++) {
+            device = this.mmioDevices[i].device;
+            if (typeof device.tick === "function") device.tick(1);
+        }
+    };
     RV64VM.prototype._address = function (address, width) {
         var delta = W.subtract(address, this.ramBaseWord);
         var high = delta.hi >>> 0;
@@ -465,22 +502,32 @@
         if (start < reservedEnd && reservedStart < end) this.reservation = null;
     };
     RV64VM.prototype.load8 = function (a) {
+        var mmio = this._findMMIO(a, 1);
+        if (mmio) return mmio.device.read(mmio.offset, 1) & 255;
         if (a.hi === 0 && (a.lo >>> 0) >= this.uartBase && (a.lo >>> 0) < this.uartBase + 8) return 0;
         return this._readByte(this._address(a, 1));
     };
     RV64VM.prototype.load16 = function (a) {
+        var mmio = this._findMMIO(a, 2);
+        if (mmio) return mmio.device.read(mmio.offset, 2) & 65535;
         var o = this._address(a, 2);
         return this._readByte(o) | (this._readByte(o + 1) << 8);
     };
     RV64VM.prototype.load32 = function (a) {
+        var mmio = this._findMMIO(a, 4);
+        if (mmio) return mmio.device.read(mmio.offset, 4) | 0;
         var o = this._address(a, 4);
         return (this._readByte(o) | (this._readByte(o + 1) << 8) |
             (this._readByte(o + 2) << 16) | (this._readByte(o + 3) << 24)) | 0;
     };
     RV64VM.prototype.load64 = function (a) {
+        var mmio = this._findMMIO(a, 8);
+        if (mmio) return mmio.device.read(mmio.offset, 8);
         return W.create(this.load32(W.add(a, W.create(0, 4))), this.load32(a));
     };
     RV64VM.prototype.store8 = function (a, value) {
+        var mmio = this._findMMIO(a, 1);
+        if (mmio) { mmio.device.write(mmio.offset, 1, value & 255); return; }
         if (a.hi === 0 && (a.lo >>> 0) === this.uartBase) {
             var ch = String.fromCharCode(value & 255);
             this.output += ch;
@@ -492,12 +539,16 @@
         this._writeByte(offset, value);
     };
     RV64VM.prototype.store16 = function (a, value) {
+        var mmio = this._findMMIO(a, 2);
+        if (mmio) { mmio.device.write(mmio.offset, 2, value & 65535); return; }
         var o = this._address(a, 2);
         this._clearReservationForStore(a, 2);
         this._writeByte(o, value);
         this._writeByte(o + 1, value >>> 8);
     };
     RV64VM.prototype.store32 = function (a, value) {
+        var mmio = this._findMMIO(a, 4);
+        if (mmio) { mmio.device.write(mmio.offset, 4, value | 0); return; }
         var o = this._address(a, 4);
         this._clearReservationForStore(a, 4);
         this._writeByte(o, value);
@@ -506,6 +557,8 @@
         this._writeByte(o + 3, value >>> 24);
     };
     RV64VM.prototype.store64 = function (a, value) {
+        var mmio = this._findMMIO(a, 8);
+        if (mmio) { mmio.device.write(mmio.offset, 8, value); return; }
         this.store32(a, value.lo);
         this.store32(W.add(a, W.create(0, 4)), value.hi);
     };
@@ -524,6 +577,7 @@
 
     RV64VM.prototype.step = function () {
         if (this.halted) return false;
+        this._tickDevices();
         var pendingInterrupt = this._pendingInterrupt();
         if (pendingInterrupt >= 0) {
             this._enterTrap(pendingInterrupt, W.create(0, 0), this.pc, true);
