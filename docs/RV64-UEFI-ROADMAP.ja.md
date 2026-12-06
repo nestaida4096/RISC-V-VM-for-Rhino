@@ -103,5 +103,5 @@ VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStag
 - src/rv64-clint.jsに単一hart用MSIP、mtime、mtimecmpを実装。RV64の64bitアクセスと32bit halfアクセスをサポートし、MSIPをMSIP cause 3、mtimecmp到達をMTIP cause 7へ接続する。mtimeはホスト実時間ではなく、既定でVMのstepごとに1 tick進む決定的な仮想クロック。
 - src/rv64-plic.jsに31ソース・M/S各1コンテキストの基本PLICを実装。priority、pending、enable、threshold、claim/completeとレベル入力を扱い、M外部割り込みcause 11／S外部割り込みcause 9へ接続する。複数hart、全コンテキスト、全仕様のエッジ／レベル挙動は未実装。
 - src/rv64-platform.jsで既定のvirt配置（UART 0x10000000、CLINT 0x02000000、PLIC 0x0c000000）を接続。src/rv64-linux-machine.jsもこのプラットフォームを組み込み、DTBのUART／CLINT／PLICノードとMMIOマップのアドレス・サイズを一致させる。VM、platform、DTBのhart ID不一致は拒否し、DTB生成を含む事前検証が完了してからゲストRAMへイメージを書き込む。
-- tests/rv64-platform-smoke.jsでMMIO、UART RX/TX、PLIC source claim/complete、CLINT MSIP/MTIP、M/S外部割り込みラインを検証する。tests/rv64-linux-machine-smoke.jsは実装済みデバイスがDTBに掲載されることも確認する。これらの新規テストはGraalJS実行確認待ち。
+- tests/rv64-platform-smoke.jsでMMIO、ゲストCPU命令経由のUART RX/TX、PLIC source claim/complete、CLINT MSIP/MTIP、M/S外部割り込みラインを検証する。tests/rv64-linux-machine-smoke.jsは実装済みデバイスがDTBに掲載されることも確認する。これらの新規テストはGraalJS実行確認待ち。
 - Stage 3～4は未実装。VirtIO Block、ISO解析、OpenSBIバイナリロード、EDK2起動、UEFI変数ストアは存在しない。
