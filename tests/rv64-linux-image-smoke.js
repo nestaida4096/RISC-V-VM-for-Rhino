@@ -72,7 +72,8 @@ eq(W.toHex(prepared.kernelImageSize), W.toHex(W.fromUnsigned32(0x400000)),
     "header image_size is reserved");
 eq(prepared.segments.length, 1, "one reserved kernel image range");
 eq(prepared.segments[0].fileSize, image.length, "file bytes copied");
-eq(prepared.segments[0].memorySize, 0x400000, "effective image range reserved");
+eq(W.toHex(prepared.segments[0].memorySize), W.toHex(W.fromUnsigned32(0x400000)),
+    "effective image range reserved");
 eq(byteAt(machine.vm, prepared.kernelEntry, 0), 0x13,
     "kernel image copied to physical load address");
 eq(byteAt(machine.vm, prepared.kernelEntry, 255), image[255],
