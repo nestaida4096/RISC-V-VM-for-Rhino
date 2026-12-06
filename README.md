@@ -35,6 +35,12 @@ var config = RVVMConfig.normalize({
 This model validates configuration data only. It does not instantiate an RV64
 CPU, open ISO files, or provide the selected firmware/device backends.
 
+Run its focused smoke test from the repository root with Rhino:
+
+```sh
+rhino src/vm-config.js tests/vm-config-smoke.js
+```
+
 ## Module load order
 
 Load these scripts in the listed order from the Rhino host:
