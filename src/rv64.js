@@ -73,26 +73,26 @@
         this.csrs[number] = W.create(value.hi, value.lo);
     };
     RV64VM.prototype.readCSR = function (number) {
-        if (number === 0x100) return W.bitAnd(this.csrs[0x300] || W.create(0, 0), W.fromUnsigned32(0x000de122));
-        if (number === 0x104) return W.bitAnd(this.csrs[0x304] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
-        if (number === 0x144) return W.bitAnd(this.csrs[0x344] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
+        if (number === 0x100) return W.and(this.csrs[0x300] || W.create(0, 0), W.fromUnsigned32(0x000de122));
+        if (number === 0x104) return W.and(this.csrs[0x304] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
+        if (number === 0x144) return W.and(this.csrs[0x344] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
         return this.csrs[number] || W.create(0, 0);
     };
     RV64VM.prototype.writeCSR = function (number, value) {
         if (number === 0x100) {
             var status = this.csrs[0x300] || W.create(0, 0);
-            this._setCSR(0x300, W.bitOr(
-                W.bitAnd(status, W.fromUnsigned32(~0x000de122)),
-                W.bitAnd(value, W.fromUnsigned32(0x000de122))));
+            this._setCSR(0x300, W.or(
+                W.and(status, W.fromUnsigned32(~0x000de122)),
+                W.and(value, W.fromUnsigned32(0x000de122))));
             return;
         }
         if (number === 0x104 || number === 0x144) {
             var mask = this.csrs[0x303] || W.create(0, 0);
             var target = number === 0x104 ? 0x304 : 0x344;
             var current = this.csrs[target] || W.create(0, 0);
-            this._setCSR(target, W.bitOr(
-                W.bitAnd(current, W.fromUnsigned32(~mask.lo)),
-                W.bitAnd(value, mask)));
+            this._setCSR(target, W.or(
+                W.and(current, W.fromUnsigned32(~mask.lo)),
+                W.and(value, mask)));
             return;
         }
         if (number === 0x301 || (number >= 0xc00 && number <= 0xcff)) {
@@ -128,7 +128,7 @@
             target = this.csrs[0x305] || W.create(0, 0);
             this.privilege = 3;
         }
-        this.pc = W.bitAnd(target, W.create(-1, -4));
+        this.pc = W.and(target, W.create(-1, -4));
         this.lastTrap = { cause: cause, value: value || W.create(0, 0), delegated: delegated, from: previous, to: this.privilege };
         this.trapCount++;
     };
@@ -234,7 +234,7 @@
         case 0x67: // JALR
             if (f3 !== 0) throw new Error("Illegal JALR");
             this._write(rd, next);
-            next = W.bitAnd(W.add(a, immI(ins)), W.create(-1, -2));
+            next = W.and(W.add(a, immI(ins)), W.create(-1, -2));
             value = null;
             break;
         case 0x63: // Conditional branches
@@ -382,8 +382,8 @@
                 } else throw new Error("Illegal CSR funct3");
                 if (csrWrite) {
                     if (f3 === 1 || f3 === 5) this.writeCSR(csrNumber, csrSource);
-                    else if (f3 === 2 || f3 === 6) this.writeCSR(csrNumber, W.bitOr(csrOld, csrSource));
-                    else this.writeCSR(csrNumber, W.bitAnd(csrOld, W.not(csrSource)));
+                    else if (f3 === 2 || f3 === 6) this.writeCSR(csrNumber, W.or(csrOld, csrSource));
+                    else this.writeCSR(csrNumber, W.and(csrOld, W.not(csrSource)));
                 }
                 value = csrOld;
             }
