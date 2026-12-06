@@ -47,6 +47,20 @@ assertEqual(vm.regs[9].lo, 0x1020, "M-mode trap return PC");
 assertEqual(vm.regs[10].lo, 7, "execution resumes after ECALL");
 assertEqual(vm.trapCount, 1, "single trap entry");
 
+/* Machine scratch CSR is writable and readable by firmware trap code. */
+var scratch = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+scratch.regs[1] = W.fromUnsigned32(0x12345678);
+scratch.loadProgram([
+    csr(0x340, 1, 1, 2), // CSRRW x2,mscratch,x1
+    csr(0x340, 0, 2, 3), // CSRRS x3,mscratch,x0
+    csr(0x340, 1, 1, 0), // CSRRW x0,mscratch,x1
+    0x00100073
+]);
+scratch.run(4);
+assertEqual(scratch.regs[2].lo, 0, "mscratch reset value");
+assertEqual(scratch.regs[3].lo, 0x12345678, "mscratch CSRRS read");
+assertEqual(scratch.readCSR(0x340).lo, 0x12345678, "mscratch CSR write");
+
 /* U-mode ECALL delegation and SRET back to U-mode. */
 var sv = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 0 });
 sv.writeCSR(0x105, W.fromUnsigned32(0x1200));
@@ -79,7 +93,7 @@ assertEqual(W.toHex(fault.readCSR(0x343)), "0x0000000000000001", "load fault add
 /* Unsupported CSR accesses must raise illegal-instruction exceptions. */
 var badCsr = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 badCsr.writeCSR(0x305, W.fromUnsigned32(0x1100));
-var unsupportedCsrInstruction = csr(0x340, 0, 2, 1);
+var unsupportedCsrInstruction = csr(0x34a, 0, 2, 1);
 badCsr.store32(W.fromUnsigned32(0x1000), unsupportedCsrInstruction);
 badCsr.store32(W.fromUnsigned32(0x1100), csr(0x342, 0, 2, 2));
 badCsr.store32(W.fromUnsigned32(0x1104), csr(0x343, 0, 2, 3));
