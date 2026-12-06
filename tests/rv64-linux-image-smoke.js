@@ -61,6 +61,10 @@ function byteAt(vm, address, offset) {
 var machine = makeMachine();
 var image = makeImage(0x400000, 0);
 var initrd = [0x49, 0x4e, 0x49, 0x54, 0x52, 0x44];
+/* Poison the memory-only tail to prove the loader clears Linux BSS. */
+machine.vm.store8(W.add(W.fromUnsigned32(0x80200000),
+    W.fromUnsigned32(image.length)), 0x5a);
+machine.vm.store8(W.fromUnsigned32(0x805fffff), 0xa5);
 var prepared = RV64LinuxImage.prepare(machine, image, initrd, {
     bootargs: "console=ttyS0 earlycon=sbi rdinit=/init"
 });
@@ -78,6 +82,10 @@ eq(byteAt(machine.vm, prepared.kernelEntry, 0), 0x13,
     "kernel image copied to physical load address");
 eq(byteAt(machine.vm, prepared.kernelEntry, 255), image[255],
     "kernel image final byte copied");
+eq(byteAt(machine.vm, prepared.kernelEntry, image.length), 0,
+    "memory-only kernel BSS begins zeroed");
+eq(byteAt(machine.vm, prepared.kernelEntry, 0x3fffff), 0,
+    "last byte of image_size range is zeroed");
 eq(byteAt(machine.vm, prepared.initrdStart, 0), 0x49,
     "initrd copied");
 eq(prepared.firmwareHandoffRequired, true,
