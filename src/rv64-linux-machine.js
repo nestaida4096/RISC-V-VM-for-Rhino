@@ -109,9 +109,11 @@
                 throw new Error("Initrd overlaps the DTB reserved area");
             }
 
-            var loaded = root.RV64ELF.load(vm, kernelBytes, {
-                loadBias: bootOptions.loadBias
-            });
+            var loadOptions = {
+                loadBias: bootOptions.loadBias,
+                validateOnly: true
+            };
+            var loaded = root.RV64ELF.load(vm, kernelBytes, loadOptions);
             var i, segment;
             for (i = 0; i < loaded.segments.length; i++) {
                 segment = loaded.segments[i];
@@ -123,6 +125,8 @@
                     throw new Error("Kernel PT_LOAD segment overlaps DTB reserved area");
                 }
             }
+            loadOptions.validateOnly = false;
+            loaded = root.RV64ELF.load(vm, kernelBytes, loadOptions);
             if (initrdBytes.length) writeBytes(initrdAddress, initrdBytes);
 
             var dtbOptions = {
