@@ -71,7 +71,7 @@ jobs:
           set -Eeuo pipefail
           export CROSS_COMPILE=riscv64-linux-gnu-
           export JOBS=2
-          ./tools/build-opensbi-fw-jump.sh
+          bash ./tools/build-opensbi-fw-jump.sh 2>&1 | tee logs/opensbi-build.log
 
       - name: Run smoke tests
         id: tests
