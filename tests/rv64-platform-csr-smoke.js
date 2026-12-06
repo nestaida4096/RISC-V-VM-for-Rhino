@@ -27,6 +27,12 @@ eq(vm.readCSR(0xf11).lo, 0, "mvendorid default");
 eq(vm.readCSR(0xf12).lo, 0, "marchid default");
 eq(vm.readCSR(0xf13).lo, 0, "mimpid default");
 
+/* mcounteren exists because U-mode is implemented, but no counters are exposed. */
+eq(vm.readCSR(0x306).lo, 0, "mcounteren resets to zero");
+vm.writeCSR(0x306, W.create(-1, -1));
+eq(vm.readCSR(0x306).hi, 0, "mcounteren upper bits remain zero");
+eq(vm.readCSR(0x306).lo, 0, "mcounteren stays zero without implemented counters");
+
 var readOnlyRejected = false;
 try { vm.writeCSR(0x301, W.create(0, 0)); }
 catch (readOnlyError) { readOnlyRejected = true; }
@@ -108,4 +114,4 @@ vm.regs[1] = W.fromUnsigned32(0);
 vm.step();
 eq(vm.readCSR(0x342).lo, 2, "guest write to MISA traps illegal instruction");
 
-print("PASS: RV64 platform identity, PMP, HPM, empty trigger module, read-only CSR behavior, and SXL/UXL status fields");
+print("PASS: RV64 platform identity, mcounteren, PMP, HPM, empty trigger module, read-only CSR behavior, and SXL/UXL status fields");
