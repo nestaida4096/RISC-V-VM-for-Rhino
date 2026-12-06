@@ -102,6 +102,33 @@ function median(values) {
         (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+function assertExpectedState(result, round) {
+    var expected = {
+        1: 1, 2: 2, 3: 3, 4: 2, 5: 1, 6: 1, 7: 1,
+        8: 8, 9: 4, 10: 4, 11: 4, 12: 8888, 20: dataBase
+    };
+    var index;
+    for (index in expected) {
+        if (expected.hasOwnProperty(index) &&
+            result.vm.regs[index].hi !== 0 &&
+            index !== "20") {
+            throw new Error("Unexpected high register word in round " + round +
+                " at x" + index);
+        }
+        if (expected.hasOwnProperty(index) &&
+            result.vm.regs[index].lo !== expected[index]) {
+            throw new Error("Unexpected register value in round " + round +
+                " at x" + index + ": expected " + expected[index] +
+                ", got " + result.vm.regs[index].lo);
+        }
+    }
+    var data = RV64Word.fromUnsigned32(dataBase);
+    if (result.vm.load32(data) !== 3 ||
+        result.vm.load32(RV64Word.add(data, RV64Word.fromUnsigned32(4))) !== 4) {
+        throw new Error("Unexpected workload memory result in round " + round);
+    }
+}
+
 function assertSameState(a, b, round) {
     var registers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20];
     var i, index;
@@ -140,6 +167,8 @@ for (round = 0; round < rounds; round++) {
         cached = runCase(true);
     }
     assertSameState(uncached, cached, round + 1);
+    assertExpectedState(uncached, round + 1);
+    assertExpectedState(cached, round + 1);
     uncachedTimes.push(uncached.elapsedMs);
     cachedTimes.push(cached.elapsedMs);
     lastUncached = uncached;
