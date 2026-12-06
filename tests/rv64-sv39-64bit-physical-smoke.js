@@ -46,11 +46,17 @@ vm.translateSv39(W.fromUnsigned32(0x6000), "store");
 updatedPte = vm.load64(dataPteAddress);
 eq((updatedPte.lo >>> 7) & 1, 1, "high-address PTE dirty bit");
 
-/* Actual CPU load/store uses the translated 64-bit physical destination. */
-vm.store32(dataPage, 0x76543210);
+/* Actual CPU fetch, load, and store must use translated high physical addresses. */
+vm.store32(codePage, 0x0000b103);       // ld x2,0(x1)
+vm.store32(W.add(codePage, W.fromUnsigned32(4)), 0x0020b423); // sd x2,8(x1)
+vm.store64(dataPage, W.create(0x11223344, 0x55667788));
+vm.pc = W.fromUnsigned32(0x4000);
 vm.regs[1] = W.fromUnsigned32(0x6000);
-eq(vm.load32(vm.translateSv39(vm.regs[1], "load")) >>> 0,
-    0x76543210, "translated high physical memory read");
+vm.step();
+eq(W.toHex(vm.regs[2]), "0x1122334455667788", "CPU load from high physical page");
+vm.step();
+eq(W.toHex(vm.load64(W.add(dataPage, W.fromUnsigned32(8)))),
+    "0x1122334455667788", "CPU store to high physical page");
 
 /* A high physical address must remain in the TLB as a full 64-bit PPN. */
 vm.sfenceVMA(null, null);
