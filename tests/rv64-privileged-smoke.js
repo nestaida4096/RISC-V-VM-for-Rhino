@@ -47,10 +47,10 @@ assertEqual(vm.regs[9].lo, 0x1020, "M-mode trap return PC");
 assertEqual(vm.regs[10].lo, 7, "execution resumes after ECALL");
 assertEqual(vm.trapCount, 1, "single trap entry");
 
-/* S-mode ECALL delegation and SRET back to U-mode. */
-var sv = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+/* U-mode ECALL delegation and SRET back to U-mode. */
+var sv = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 0 });
 sv.writeCSR(0x105, W.fromUnsigned32(0x1200));
-sv.writeCSR(0x302, W.fromUnsigned32(1 << 9));
+sv.writeCSR(0x302, W.fromUnsigned32(1 << 8));
 sv.store32(W.fromUnsigned32(0x1000), 0x00000073);
 sv.store32(W.fromUnsigned32(0x1004), 0x00100073);
 sv.store32(W.fromUnsigned32(0x1200), csr(0x142, 0, 2, 5));
@@ -60,7 +60,7 @@ sv.store32(W.fromUnsigned32(0x120c), csr(0x141, 6, 1, 0));
 sv.store32(W.fromUnsigned32(0x1210), 0x10200073);
 sv.pc = W.fromUnsigned32(0x1000);
 sv.run(32);
-assertEqual(sv.regs[5].lo, 9, "delegated S-mode ECALL cause");
+assertEqual(sv.regs[5].lo, 8, "delegated U-mode ECALL cause");
 assertEqual(sv.regs[6].lo, 0x1004, "SRET return PC");
 assertEqual(sv.privilege, 0, "SRET restores U-mode from SPP");
 assertEqual(sv.lastTrap.delegated, true, "medeleg routing");
