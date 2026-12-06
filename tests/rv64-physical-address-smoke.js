@@ -30,7 +30,7 @@ eq(W.toHex(vm.load64(W.add(base, W.fromUnsigned32(0x40)))),
     "0x1122334455667788", "doubleword access above 4 GiB");
 
 /* Address arithmetic across the low-word boundary remains correct. */
-var crossing = W.create(2, 0x20000000);
+var crossing = W.add(base, W.fromUnsigned32(0x2000));
 vm.store32(crossing, 0x13579bdf);
 eq(vm.load32(crossing) >>> 0, 0x13579bdf, "RAM offset with high-word carry");
 
