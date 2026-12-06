@@ -41,7 +41,7 @@ assertThrows(function () { vm.translateSv39(va, "load"); }, 13, "invalid leaf PT
 
 /* Non-canonical virtual addresses are rejected in Sv39 mode. */
 assertThrows(function () {
-    vm.translateSv39(W.create(0, 0x0000000040000000), "fetch");
+    vm.translateSv39(W.create(0x80, 0), "fetch");
 }, 12, "non-canonical virtual address");
 
 /* Bare mode bypasses translation. */
