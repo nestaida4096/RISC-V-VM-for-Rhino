@@ -67,7 +67,7 @@ var dtb = RV64FDT.writeLinuxDTB(vm,dtbAddress,{
 var nextStage = W.add(base,W.fromUnsigned32(0x200000));
 vm.store32(nextStage,0x00100073); // EBREAK sentinel; execution stops before entering it.
 
-var validation = RV64OpenSBI.load(vm,firmwareBytes,{validateOnly:true});
+var validation = RV64ELF.load(vm,firmwareBytes,{validateOnly:true});
 eq(validation.type,2,"upstream firmware is ELF64 ET_EXEC");
 eq(validation.machine,243,"upstream firmware targets RISC-V");
 if (W.compareUnsigned(validation.entry,base)<0) {
