@@ -290,13 +290,21 @@
             number === 0x305 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
             number === 0x344 ||
             (number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
-            (number >= 0x3b0 && number <= 0x3ef) || number === 0xf11 || number === 0xf12 || number === 0xf13 || number === 0xf14;
+            (number >= 0x3b0 && number <= 0x3ef) ||
+            (number >= 0x323 && number <= 0x33f) ||
+            (number >= 0xb03 && number <= 0xb1f) ||
+            (number >= 0x7a0 && number <= 0x7a4) ||
+            number === 0xf11 || number === 0xf12 || number === 0xf13 || number === 0xf14;
     };
     RV64VM.prototype.readCSR = function (number) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x180) return this.csrs[0x180] || W.create(0, 0);
         if ((number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
-            (number >= 0x3b0 && number <= 0x3ef)) return W.create(0, 0);
+            (number >= 0x3b0 && number <= 0x3ef) ||
+            (number >= 0x323 && number <= 0x33f) ||
+            (number >= 0xb03 && number <= 0xb1f) ||
+            (number >= 0x7a0 && number <= 0x7a3)) return W.create(0, 0);
+        if (number === 0x7a4) return W.fromUnsigned32(1); // No trigger exists at tselect=0.
         if (number === 0x100) {
             var machineStatus = this.csrs[0x300] || W.create(0x0000000a, 0);
             return W.create(machineStatus.hi & 0x00000003,
@@ -310,6 +318,9 @@
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if ((number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
             (number >= 0x3b0 && number <= 0x3ef)) return; // No PMP entries implemented.
+        if ((number >= 0x323 && number <= 0x33f) ||
+            (number >= 0xb03 && number <= 0xb1f)) return; // HPM counters/events are hardwired read-only zero.
+        if (number >= 0x7a0 && number <= 0x7a4) return; // No trigger module is implemented.
         if (number === 0x180) {
             var mode = (value.hi >>> 28) & 15;
             if (mode !== 0 && mode !== 8) throw new Error("Unsupported SATP mode");
