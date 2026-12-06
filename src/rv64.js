@@ -74,13 +74,14 @@
     };
     RV64VM.prototype._hasCSR = function (number) {
         return number === 0x100 || number === 0x104 || number === 0x105 ||
-            number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 ||
+            number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
             number === 0x300 || number === 0x302 || number === 0x303 || number === 0x304 ||
             number === 0x305 || number === 0x341 || number === 0x342 || number === 0x343 ||
             number === 0x344;
     };
     RV64VM.prototype.readCSR = function (number) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
+        if (number === 0x180) return this.csrs[0x180] || W.create(0, 0);
         if (number === 0x100) return W.and(this.csrs[0x300] || W.create(0, 0), W.fromUnsigned32(0x000de122));
         if (number === 0x104) return W.and(this.csrs[0x304] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
         if (number === 0x144) return W.and(this.csrs[0x344] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
@@ -88,6 +89,13 @@
     };
     RV64VM.prototype.writeCSR = function (number, value) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
+        if (number === 0x180) {
+            var mode = (value.hi >>> 31) & 1;
+            if (mode !== 0 && mode !== 1) throw new Error("Unsupported SATP mode");
+            this._setCSR(0x180, value);
+            if (this.flushTLB) this.flushTLB();
+            return;
+        }
         if (number === 0x100) {
             var status = this.csrs[0x300] || W.create(0, 0);
             this._setCSR(0x300, W.or(
