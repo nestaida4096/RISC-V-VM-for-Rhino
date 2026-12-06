@@ -1,8 +1,8 @@
 /*
  * Minimal RV64I interpreter core, Rhino-compatible ES5.
  *
- * Registers and PC use RV64Word {hi, lo} pairs. Physical RAM is sparse,
- * byte-addressed, little-endian, and currently limited to a 32-bit bus.
+ * Registers, PC, and physical addresses use RV64Word {hi, lo} pairs. Physical RAM is sparse,
+ * byte-addressed and little-endian; configured RAM may reside above the 4-GiB boundary.
  * Load after rv64-word.js. Privileged execution and MMU are separate stages.
  */
 (function (root) {
