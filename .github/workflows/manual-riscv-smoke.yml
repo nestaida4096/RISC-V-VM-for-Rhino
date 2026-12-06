@@ -113,6 +113,7 @@ jobs:
           fi
 
       - name: Run targeted OpenSBI CSR/trap diagnostic
+        if: success() || steps.tests.outcome == 'failure'
         id: opensbi-diagnostic
         shell: bash
         run: |
