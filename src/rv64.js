@@ -824,7 +824,11 @@
                     this.privilege = spp ? 1 : 0;
                     next = this.csrs[0x141] || W.create(0, 0);
                     value = null;
-                } else if (ins === 0x00100073) { this.halted = true; value = null; }
+                } else if (ins === 0x00100073) {
+                    this._enterTrap(3, W.create(0, 0), pc);
+                    next = this.pc;
+                    value = null;
+                }
                 else throw new Error("Unsupported privileged instruction 0x" + ins.toString(16));
             } else {
                 var csrNumber = ins >>> 20;
