@@ -28,8 +28,10 @@ vm.store64(W.fromUnsigned32(0x1100), W.create(0, 0));
 /* Correct the two memory instructions to use x7 as their base. */
 vm.store32(W.fromUnsigned32(0x1014), 0x0053b023); // sd x5,0(x7)
 vm.store32(W.fromUnsigned32(0x1018), 0x0003b303); // ld x6,0(x7)
-var result = vm.run(32);
-assertEqual(result.halted, true, "EBREAK");
+var result = vm.run(8);
+assertEqual(result.halted, false, "EBREAK enters trap instead of halting");
+assertEqual(vm.readCSR(0x342).lo, 3, "EBREAK breakpoint cause");
+assertEqual(vm.readCSR(0x341).lo, 0x101c, "EBREAK faulting PC");
 assertEqual(vm.regs[3].lo, 12, "ADD");
 assertEqual(W.toHex(vm.regs[4]), "0x000000000000000a", "ADDIW sign extension");
 assertEqual(W.toHex(vm.regs[5]), "0x0000000c00000000", "SLLI 32");
