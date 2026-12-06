@@ -11,7 +11,6 @@ function create(options){
  var regs={ier:0,iir:1,fcr:0,lcr:3,mcr:0,scr:0,dll:1,dlm:0};
  var rx=[],tx="", maxRx=options.maxRx||65536;
  function pending(){
-  if((regs.ier&4)&&false) return 0x06;
   if((regs.ier&1)&&rx.length) return 0x04;
   if((regs.ier&2)) return 0x02;
   return 0x01;
