@@ -21,9 +21,10 @@
 - RV32既存エンジンとの接続アダプターは、既存動作を変えない範囲で段階的に追加する
 
 ### 受け入れ条件
-- Rhino ES5で設定モデルのテストが通る
+- GraalJSホストランナーで設定モデルのテストが通る（コードはRhino互換ES5を維持する）
 - 入力オブジェクトを破壊的に変更しない
 - 不正なアーキテクチャ、RAM値、ファームウェア設定、起動順序を拒否する
+- 共通設定から既存RV32エンジンを生成する接続アダプターを実装する
 - 既存RV32 smoke / harnessが回帰しない
 
 ## Stage 2：RV64 CPU・MMU
@@ -90,6 +91,7 @@ VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStag
 
 ## 現在の実装状況
 
-- 共通VM設定モデル src/vm-config.js を追加。
-- 設定モデルのRhino向けsmoke test tests/vm-config-smoke.js を追加。
-- RV64 CPU、Sv39、VirtIO Block、ISO解析、OpenSBIロード、EDK2起動、UEFI変数ストアは未実装。したがってStage 1～4の完了を意味しない。
+- 共通VM設定モデル src/vm-config.js を追加し、入力型、CPU／メモリ／ファームウェア／ストレージ／表示／音声／ネットワーク／起動順序を正規化・検証する。
+- 設定モデルのsmoke test tests/vm-config-smoke.js を追加。GraalJSホストランナーで実行し、設定の複製・既定値・不正値拒否を確認する。
+- Stage 1は部分実装。RV32既存エンジンとの接続アダプターと既存RV32回帰テストの一括確認は未完了。
+- Stage 2～4は未実装。RV64 CPU、Sv39、ELF64、VirtIO Block、ISO解析、OpenSBIロード、EDK2起動、UEFI変数ストアは存在せず、Stage 1～4の完了を意味しない。
