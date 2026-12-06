@@ -292,7 +292,11 @@ print("Root PTE[2] writes=" + rootPteEvents.length);
 for (var rootEventIndex = 0; rootEventIndex < rootPteEvents.length; rootEventIndex++) {
     var rootEvent = rootPteEvents[rootEventIndex];
     print("  " + rootEvent.kind + " pc=" + wordHex(rootEvent.pc) +
-        " privilege=" + rootEvent.privilege + " value=" + wordHex(rootEvent.value));
+        " privilege=" + rootEvent.privilege +
+        " address=" + wordHex(rootEvent.address) +
+        " width=" + rootEvent.width +
+        " value=0x" + (rootEvent.value >>> 0).toString(16) +
+        " PTE=" + wordHex(rootEvent.pteBefore) + "->" + wordHex(rootEvent.pteAfter));
 }
 print("PC transitions=" + pcTransitionEvents.length);
 for (var pcEventIndex = 0; pcEventIndex < pcTransitionEvents.length; pcEventIndex++) {
