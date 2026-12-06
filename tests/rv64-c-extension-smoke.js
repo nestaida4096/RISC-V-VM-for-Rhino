@@ -61,7 +61,7 @@ put16(vm, 0x1006, 0xc488); // C.SW x10,8(x9)
 vm.step();
 eq(W.toHex(vm.regs[8]), "0x1122334455667788", "C.LD");
 vm.step();
-eq(vm.load64(W.add(dataAddress, W.fromUnsigned32(8))).lo, 0xaabbccdd, "C.SD");
+eq(vm.load64(W.add(dataAddress, W.fromUnsigned32(8))).lo >>> 0, 0xaabbccdd, "C.SD");
 vm.step();
 eq(vm.regs[8].lo >>> 0, 0xaabbccdd, "C.LW");
 vm.step();
