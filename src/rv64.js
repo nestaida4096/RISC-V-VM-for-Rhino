@@ -433,10 +433,9 @@
             (base < 0 || base > 4294967295 || Math.floor(base) !== base)) {
             throw new Error("MMIO base must be a 32-bit address or 64-bit word pair");
         }
-        if (!base || typeof base !== "number") {
-            if (!base || typeof base.hi !== "number" || typeof base.lo !== "number") {
-                throw new Error("Invalid MMIO base address");
-            }
+        if (typeof base !== "number" &&
+            (!base || typeof base.hi !== "number" || typeof base.lo !== "number")) {
+            throw new Error("Invalid MMIO base address");
         }
         var start = typeof base === "number" ? W.fromUnsigned32(base) : W.create(base.hi, base.lo);
         if (typeof size !== "number" || size < 1 || size > 4294967295 ||
