@@ -86,6 +86,123 @@ eq(boot.privilege,3,"firmware starts in M-mode");
 eq(W.toHex(vm.regs[10]),"0x0000000000000000","a0 carries hart 0");
 eq(W.toHex(vm.regs[11]),W.toHex(dtbAddress),"a1 carries the DTB address");
 
+var traceStart = W.fromUnsigned32(0x8000c2e0);
+var traceEnd = W.fromUnsigned32(0x8000c340);
+var pcWindowHistory = [];
+var fetchEvents = [];
+var csrEvents = [];
+var trapTransitions = [];
+function inTraceWindow(address) {
+    return W.compareUnsigned(address, traceStart) >= 0 &&
+        W.compareUnsigned(address, traceEnd) <= 0;
+}
+function snapshotRegisters() {
+    var values = [], ri;
+    for (ri = 0; ri < 32; ri++) values.push(W.toHex(vm.regs[ri]));
+    return values;
+}
+function csrSnapshot() {
+    var ids = [0x300, 0x302, 0x303, 0x304, 0x305, 0x341, 0x342, 0x343, 0x344, 0x180];
+    var values = {}, ci;
+    for (ci = 0; ci < ids.length; ci++) {
+        values["0x" + ids[ci].toString(16)] =
+            W.toHex(vm.csrs[ids[ci]] || W.create(0, 0));
+    }
+    return values;
+}
+var originalFetch16 = vm._loadVirtual16;
+vm._loadVirtual16 = function (address) {
+    var watched = inTraceWindow(address);
+    var event = watched ? {
+        pc: W.toHex(this.pc),
+        address: W.toHex(address),
+        privilege: this.privilege,
+        satp: W.toHex(this.csrs[0x180] || W.create(0, 0)),
+        result: null,
+        error: null
+    } : null;
+    try {
+        var result = originalFetch16.call(this, address);
+        if (event) {
+            event.result = "0x" + (result & 0xffff).toString(16);
+            fetchEvents.push(event);
+        }
+        return result;
+    } catch (error) {
+        if (event) {
+            event.error = String(error && error.message || error);
+            fetchEvents.push(event);
+        }
+        throw error;
+    }
+};
+var originalReadCSR = vm.readCSR;
+vm.readCSR = function (number) {
+    var watched = inTraceWindow(this.pc);
+    var value = originalReadCSR.call(this, number);
+    if (watched) csrEvents.push({
+        operation: "read",
+        pc: W.toHex(this.pc),
+        number: "0x" + number.toString(16),
+        value: W.toHex(value),
+        privilege: this.privilege
+    });
+    return value;
+};
+var originalWriteCSR = vm.writeCSR;
+vm.writeCSR = function (number, value) {
+    var watched = inTraceWindow(this.pc);
+    if (watched) csrEvents.push({
+        operation: "write-attempt",
+        pc: W.toHex(this.pc),
+        number: "0x" + number.toString(16),
+        value: W.toHex(value),
+        privilege: this.privilege
+    });
+    var result = originalWriteCSR.call(this, number, value);
+    if (watched) csrEvents.push({
+        operation: "write-complete",
+        pc: W.toHex(this.pc),
+        number: "0x" + number.toString(16),
+        value: W.toHex(this.csrs[number] || W.create(0, 0)),
+        privilege: this.privilege
+    });
+    return result;
+};
+var originalEnterTrap = vm._enterTrap;
+vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
+    var watched = inTraceWindow(faultPC) || inTraceWindow(this.pc);
+    var before = watched ? {
+        pc: W.toHex(this.pc),
+        faultPC: W.toHex(faultPC),
+        cause: cause,
+        value: W.toHex(value || W.create(0, 0)),
+        interruptArgument: !!isInterrupt,
+        privilegeBefore: this.privilege,
+        mstatus: W.toHex(this.csrs[0x300] || W.create(0, 0)),
+        mie: W.toHex(this.csrs[0x304] || W.create(0, 0)),
+        mip: W.toHex(this.csrs[0x344] || W.create(0, 0)),
+        mideleg: W.toHex(this.csrs[0x303] || W.create(0, 0)),
+        mtvec: W.toHex(this.csrs[0x305] || W.create(0, 0))
+    } : null;
+    var result = originalEnterTrap.call(this, cause, value, faultPC, isInterrupt);
+    if (before) {
+        before.privilegeAfter = this.privilege;
+        before.trapPC = W.toHex(this.pc);
+        before.mepc = W.toHex(this.csrs[0x341] || W.create(0, 0));
+        before.mcause = W.toHex(this.csrs[0x342] || W.create(0, 0));
+        before.mtval = W.toHex(this.csrs[0x343] || W.create(0, 0));
+        before.lastTrap = this.lastTrap ? {
+            cause: this.lastTrap.cause,
+            interrupt: this.lastTrap.interrupt,
+            delegated: this.lastTrap.delegated,
+            from: this.lastTrap.from,
+            to: this.lastTrap.to
+        } : null;
+        trapTransitions.push(before);
+    }
+    return result;
+};
 var maxSteps = 10000000;
 var firstIllegal = null;
 var firstTrap = null;
@@ -132,7 +249,23 @@ for (steps=0; steps<maxSteps; steps++) {
     }
     rawInstruction=(ins16&3)===3 ? vm.load32(beforePc) : ins16;
     beforeTrapCount=vm.trapCount||0;
+    var tracePc = W.create(vm.pc.hi, vm.pc.lo);
+    var traceInstruction = rawInstruction;
+    var traceRecord = inTraceWindow(tracePc) ? {
+        step: steps,
+        pc: W.toHex(tracePc),
+        instruction: "0x" + (traceInstruction >>> 0).toString(16),
+        privilege: vm.privilege,
+        registers: snapshotRegisters(),
+        csrs: csrSnapshot()
+    } : null;
     vm.step();
+    if (traceRecord) {
+        traceRecord.nextPC = W.toHex(vm.pc);
+        traceRecord.privilegeAfter = vm.privilege;
+        traceRecord.trapCountAfter = vm.trapCount || 0;
+        pcWindowHistory.push(traceRecord);
+    }
     if ((vm.trapCount||0)>beforeTrapCount && vm.lastTrap) {
         trap=vm.lastTrap;
         trapCause=trap.cause;
@@ -168,6 +301,23 @@ for (steps=0; steps<maxSteps; steps++) {
         break;
     }
 }
+print("=== OpenSBI targeted instruction trace 0x8000c2e0..0x8000c340 ===");
+print("Instruction history entries=" + pcWindowHistory.length);
+for (var hi = 0; hi < pcWindowHistory.length; hi++) {
+    var history = pcWindowHistory[hi];
+    print("  step=" + history.step + " pc=" + history.pc +
+        " insn=" + history.instruction +
+        " privilege=" + history.privilege + "->" + history.privilegeAfter +
+        " nextPC=" + history.nextPC + " traps=" + history.trapCountAfter);
+    print("    x0..x31=" + history.registers.join(","));
+    print("    CSRs=" + JSON.stringify(history.csrs));
+}
+print("Target fetch events=" + fetchEvents.length);
+for (var fi = 0; fi < fetchEvents.length; fi++) print("  " + JSON.stringify(fetchEvents[fi]));
+print("Target CSR events=" + csrEvents.length);
+for (var ci = 0; ci < csrEvents.length; ci++) print("  " + JSON.stringify(csrEvents[ci]));
+print("Target trap transitions=" + trapTransitions.length);
+for (var ti = 0; ti < trapTransitions.length; ti++) print("  " + JSON.stringify(trapTransitions[ti]));
 print("OpenSBI ELF bytes: "+firmwareBytes.length);
 print("OpenSBI entry: "+W.toHex(validation.entry));
 print("OpenSBI PT_LOAD segments: "+validation.segments.length);
