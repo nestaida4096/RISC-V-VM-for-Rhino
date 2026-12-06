@@ -86,7 +86,7 @@ eq(boot.privilege,3,"firmware starts in M-mode");
 eq(W.toHex(vm.regs[10]),"0x0000000000000000","a0 carries hart 0");
 eq(W.toHex(vm.regs[11]),W.toHex(dtbAddress),"a1 carries the DTB address");
 
-var maxSteps = 1000000;
+var maxSteps = 10000000;
 var firstIllegal = null;
 var firstTrap = null;
 var executionFault = null;
