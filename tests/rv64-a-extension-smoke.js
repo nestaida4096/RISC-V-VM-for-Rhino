@@ -169,4 +169,21 @@ var amoPte = vm.load64(W.fromUnsigned32(0x4030)).lo;
 eq((amoPte >>> 6) & 1, 1, "Sv39 AMO sets accessed bit");
 eq((amoPte >>> 7) & 1, 1, "Sv39 AMO sets dirty bit");
 
+/* Sv39 rejects AMO when the leaf PTE is readable but not writable. */
+vm = new RV64VM({ ramBase: 0x1000, ramSize: 0x20000, privilege: 0 });
+RV64Sv39.install(vm);
+vm.store64(W.fromUnsigned32(0x2000), W.fromUnsigned32((3 << 10) | 1));
+vm.store64(W.fromUnsigned32(0x3000), W.fromUnsigned32((4 << 10) | 1));
+vm.store64(W.fromUnsigned32(0x4028), W.fromUnsigned32((5 << 10) | 0x5b));
+vm.store64(W.fromUnsigned32(0x4030), W.fromUnsigned32((7 << 10) | 0x13)); // U, R, V; no W
+vm.writeCSR(0x180, W.create(0x80000000, 2));
+vm.writeCSR(0x305, W.fromUnsigned32(0x1100));
+vm.pc = W.fromUnsigned32(0x5000);
+vm.store32(W.fromUnsigned32(0x5000), atomic(0, 8, 3, 1, 2, 0, 0));
+vm.regs[1] = W.fromUnsigned32(0x6000);
+vm.regs[2] = W.fromUnsigned32(1);
+vm.step();
+eq(vm.readCSR(0x342).lo, 15, "Sv39 AMO requires write permission");
+eq(W.toHex(vm.readCSR(0x343)), "0x0000000000006000", "Sv39 AMO page-fault mtval");
+
 print("PASS: RV64 A extension LR/SC, AMO.W/AMO.D operations, reservations, alignment traps, and Sv39 permissions");
