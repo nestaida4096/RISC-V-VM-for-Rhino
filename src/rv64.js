@@ -667,11 +667,11 @@
                         rs1: (ins >>> 15) & 31,
                         rs2: (ins >>> 20) & 31,
                         f7: ins >>> 25,
-                        immI: immI(ins),
-                        immS: immS(ins),
-                        immB: immB(ins),
-                        immU: immU(ins),
-                        immJ: immJ(ins)
+                        immI: decoded.immI,
+                        immS: decoded.immS,
+                        immB: decoded.immB,
+                        immU: decoded.immU,
+                        immJ: decoded.immJ
                     };
                 }
                 /* FIFO eviction bounds memory while retaining hot instruction decodes. */
@@ -710,17 +710,17 @@
         var value, address, take, shamt, status;
         try {
         switch (opcode) {
-        case 0x37: value = immU(ins); break; // LUI
-        case 0x17: value = W.add(pc, immU(ins)); break; // AUIPC
+        case 0x37: value = decoded.immU; break; // LUI
+        case 0x17: value = W.add(pc, decoded.immU); break; // AUIPC
         case 0x6f: // JAL
             this._write(rd, next);
-            next = W.add(pc, immJ(ins));
+            next = W.add(pc, decoded.immJ);
             value = null;
             break;
         case 0x67: // JALR
             if (f3 !== 0) throw new Error("Illegal JALR");
             this._write(rd, next);
-            next = W.and(W.add(a, immI(ins)), W.create(-1, -2));
+            next = W.and(W.add(a, decoded.immI), W.create(-1, -2));
             value = null;
             break;
         case 0x63: // Conditional branches
@@ -731,11 +731,11 @@
             else if (f3 === 6) take = W.compareUnsigned(a, b) < 0;
             else if (f3 === 7) take = W.compareUnsigned(a, b) >= 0;
             else throw new Error("Illegal branch funct3");
-            if (take) next = W.add(pc, immB(ins));
+            if (take) next = W.add(pc, decoded.immB);
             value = null;
             break;
         case 0x03: // Loads
-            address = W.add(a, immI(ins));
+            address = W.add(a, decoded.immI);
             if ((f3 === 1 && (address.lo & 1) !== 0) ||
                 (f3 === 2 && (address.lo & 3) !== 0) ||
                 (f3 === 3 && (address.lo & 7) !== 0) ||
@@ -756,7 +756,7 @@
             else throw new Error("Illegal load funct3");
             break;
         case 0x23: // Stores
-            address = W.add(a, immS(ins));
+            address = W.add(a, decoded.immS);
             if ((f3 === 1 && (address.lo & 1) !== 0) ||
                 (f3 === 2 && (address.lo & 3) !== 0) ||
                 (f3 === 3 && (address.lo & 7) !== 0)) {
@@ -774,12 +774,12 @@
             break;
         case 0x13: // OP-IMM
             shamt = (ins >>> 20) & 63;
-            if (f3 === 0) value = W.add(a, immI(ins));
-            else if (f3 === 2) value = W.fromUnsigned32(W.compareSigned(a, immI(ins)) < 0 ? 1 : 0);
-            else if (f3 === 3) value = W.fromUnsigned32(W.compareUnsigned(a, immI(ins)) < 0 ? 1 : 0);
-            else if (f3 === 4) value = W.xor(a, immI(ins));
-            else if (f3 === 6) value = W.or(a, immI(ins));
-            else if (f3 === 7) value = W.and(a, immI(ins));
+            if (f3 === 0) value = W.add(a, decoded.immI);
+            else if (f3 === 2) value = W.fromUnsigned32(W.compareSigned(a, decoded.immI) < 0 ? 1 : 0);
+            else if (f3 === 3) value = W.fromUnsigned32(W.compareUnsigned(a, decoded.immI) < 0 ? 1 : 0);
+            else if (f3 === 4) value = W.xor(a, decoded.immI);
+            else if (f3 === 6) value = W.or(a, decoded.immI);
+            else if (f3 === 7) value = W.and(a, decoded.immI);
             else if (f3 === 1 && (ins >>> 26) === 0) value = W.shiftLeft(a, shamt);
             else if (f3 === 5 && (ins >>> 26) === 0) value = W.shiftRightUnsigned(a, shamt);
             else if (f3 === 5 && (ins >>> 26) === 16) value = W.shiftRightSigned(a, shamt);
