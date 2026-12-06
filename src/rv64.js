@@ -249,6 +249,7 @@
         this.halted = false;
         this.steps = 0;
         /* Bounded instruction-bit decode cache. Cached records contain only immutable decode data. */
+        this._decodeCacheEnabled = options.decodeCache !== false;
         this._decodeCache = {};
         this._decodeCacheKeys = new Array(4096);
         this._decodeCacheNext = 0;
@@ -650,7 +651,7 @@
             }
             var decodeKey = "$" + instructionLength + ":" +
                 (instructionLength === 2 ? firstHalf : (rawInstruction >>> 0));
-            decoded = this._decodeCache[decodeKey];
+            decoded = this._decodeCacheEnabled ? this._decodeCache[decodeKey] : null;
             if (decoded) {
                 this._decodeCacheHits++;
             } else {
@@ -677,15 +678,17 @@
                         decoded.immU = immU(ins);
                     } else if (decoded.opcode === 0x6f) decoded.immJ = immJ(ins);
                 }
-                /* FIFO eviction bounds memory while retaining hot instruction decodes. */
-                if (this._decodeCacheSize === this._decodeCacheKeys.length) {
-                    delete this._decodeCache[this._decodeCacheKeys[this._decodeCacheNext]];
-                } else {
-                    this._decodeCacheSize++;
+                if (this._decodeCacheEnabled) {
+                    /* FIFO eviction bounds memory while retaining hot instruction decodes. */
+                    if (this._decodeCacheSize === this._decodeCacheKeys.length) {
+                        delete this._decodeCache[this._decodeCacheKeys[this._decodeCacheNext]];
+                    } else {
+                        this._decodeCacheSize++;
+                    }
+                    this._decodeCache[decodeKey] = decoded;
+                    this._decodeCacheKeys[this._decodeCacheNext] = decodeKey;
+                    this._decodeCacheNext = (this._decodeCacheNext + 1) % this._decodeCacheKeys.length;
                 }
-                this._decodeCache[decodeKey] = decoded;
-                this._decodeCacheKeys[this._decodeCacheNext] = decodeKey;
-                this._decodeCacheNext = (this._decodeCacheNext + 1) % this._decodeCacheKeys.length;
             }
             if (decoded.illegal) {
                 this._enterTrap(2, W.fromUnsigned32(rawInstruction), pc);
