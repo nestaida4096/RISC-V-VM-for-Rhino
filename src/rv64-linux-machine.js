@@ -176,7 +176,8 @@
                         key !== "uartBase" && key !== "uartSize" &&
                         key !== "clintBase" && key !== "clintSize" &&
                         key !== "plicBase" && key !== "plicSize" &&
-                        key !== "clockHz" && key !== "hartId") {
+                        key !== "clockHz" && key !== "hartId" &&
+                        key !== "initrdStart" && key !== "initrdEnd") {
                         dtbOptions[key] = bootOptions.dtbOptions[key];
                     }
                 }
