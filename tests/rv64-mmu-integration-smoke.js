@@ -122,12 +122,15 @@ eq(W.toHex(cached.translateSv39(cachedVa, "load")),
 eq(cached.tlbStats.hits, 1, "TLB hit counter");
 eq(cached.getTLBEntryCount(), 1, "TLB entry count");
 
-/* A permission change must not be hidden by a cached translation. */
-cached.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32((5 << 10) | 0x53));
+/* Privilege and SUM permissions are rechecked on TLB hits. */
+cached.privilege = 1;
 var cachedPermissionFault = false;
-try { cached.translateSv39(cachedVa, "fetch"); }
-catch (cachedError) { cachedPermissionFault = cachedError.rv64TrapCause === 12; }
-eq(cachedPermissionFault, true, "TLB hit rechecks execute permission");
+try { cached.translateSv39(cachedVa, "load"); }
+catch (cachedError) { cachedPermissionFault = cachedError.rv64TrapCause === 13; }
+eq(cachedPermissionFault, true, "TLB hit rechecks S-mode SUM permission");
+cached.writeCSR(0x300, W.fromUnsigned32(1 << 18));
+eq(W.toHex(cached.translateSv39(cachedVa, "load")),
+    "0x0000000000005000", "TLB hit permits S-mode U-page access with SUM");
 
 /* A remapped PTE remains cached until the matching address/ASID fence. */
 cached.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32((6 << 10) | 0x5b));
@@ -182,7 +185,8 @@ eq(asidVm.getTLBEntryCount(), 0, "SATP change clears TLB");
 eq(asidVm.tlbGeneration, satpGeneration + 1, "SATP change advances TLB generation");
 
 /* The instruction decoder passes rs1/rs2 operands to selective SFENCE.VMA. */
-var instructionFence = makeVm(0x5b, 0x17, 3);
+var instructionFence = makeVm(0x5b, 0x17, 1);
+instructionFence.writeCSR(0x300, W.fromUnsigned32(1 << 18));
 instructionFence.translateSv39(cachedVa, "load");
 instructionFence.regs[1] = cachedVa;
 instructionFence.regs[2] = W.fromUnsigned32(0);
