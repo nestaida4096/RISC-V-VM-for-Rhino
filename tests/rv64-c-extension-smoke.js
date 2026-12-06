@@ -35,7 +35,7 @@ eq(vm.pc.lo, 0x1006, "32-bit instruction advances PC by 4");
 /* C.LI, C.ADDIW, C.MV and C.ADD. */
 vm = makeVm();
 put16(vm, 0x1000, 0x517d); // C.LI x2,-1
-put16(vm, 0x1002, 0x335d); // C.ADDIW x5,-1
+put16(vm, 0x1002, 0x32fd); // C.ADDIW x5,-1
 put16(vm, 0x1004, 0x8192); // C.MV x3,x4
 put16(vm, 0x1006, 0x9192); // C.ADD x3,x3,x4
 vm.regs[4] = W.fromUnsigned32(9);
