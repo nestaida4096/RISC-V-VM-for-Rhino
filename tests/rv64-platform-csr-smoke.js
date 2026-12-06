@@ -36,6 +36,21 @@ try { vm.writeCSR(0xf14, W.create(0, 1)); }
 catch (hartError) { readOnlyRejected = true; }
 eq(readOnlyRejected, true, "mhartid is read-only");
 
+/* RV64 currently implements no PMP entries: implemented PMP CSRs read as zero
+ * and ignore writes, so S/U accesses are unrestricted by PMP. */
+eq(vm.readCSR(0x3a0).lo, 0, "pmpcfg0 absent reads zero");
+eq(vm.readCSR(0x3a2).lo, 0, "pmpcfg2 absent reads zero");
+eq(vm.readCSR(0x3b0).lo, 0, "pmpaddr0 absent reads zero");
+eq(vm.readCSR(0x3ef).lo, 0, "pmpaddr63 absent reads zero");
+vm.writeCSR(0x3a0, W.create(-1, -1));
+vm.writeCSR(0x3a2, W.create(-1, -1));
+vm.writeCSR(0x3b0, W.create(-1, -1));
+vm.writeCSR(0x3ef, W.create(-1, -1));
+eq(vm.readCSR(0x3a0).lo, 0, "pmpcfg0 write ignored without PMP entries");
+eq(vm.readCSR(0x3a2).lo, 0, "pmpcfg2 write ignored without PMP entries");
+eq(vm.readCSR(0x3b0).lo, 0, "pmpaddr0 write ignored without PMP entries");
+eq(vm.readCSR(0x3ef).lo, 0, "pmpaddr63 write ignored without PMP entries");
+
 /* SXL and UXL are fixed to 64-bit and visible through sstatus/mstatus. */
 var mstatus = vm.readCSR(0x300);
 var sstatus = vm.readCSR(0x100);
