@@ -72,7 +72,7 @@ fault.store32(W.fromUnsigned32(0x1000), 0x00103083); // ld x1,1(x0)
 fault.store32(W.fromUnsigned32(0x1300), csr(0x342, 0, 2, 2));
 fault.store32(W.fromUnsigned32(0x1304), 0x00100073);
 fault.pc = W.fromUnsigned32(0x1000);
-fault.run(16);
+fault.run(2);
 assertEqual(fault.regs[2].lo, 4, "load address misaligned cause");
 assertEqual(W.toHex(fault.readCSR(0x343)), "0x0000000000000001", "load fault address mtval");
 
