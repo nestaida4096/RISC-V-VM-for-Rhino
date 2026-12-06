@@ -136,8 +136,7 @@ vm.writeCSR = function (number, value) {
             a0: readRegister(10),
             a1: readRegister(11),
             a2: readRegister(12),
-            rootPte2: readRootEntry(W.create(value.hi & 0x000fffff,
-                ((value.hi & 0x00000fff) << 20) | ((value.lo >>> 10) & 0x000fffff)), 2)
+            rootPte2: readRootEntry(W.create(value.hi & 0x00000fff, value.lo), 2)
         });
         satpSnapshots.push(satpEvents[satpEvents.length - 1]);
     }
