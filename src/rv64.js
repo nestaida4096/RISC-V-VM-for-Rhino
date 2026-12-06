@@ -1,0 +1,253 @@
+/*
+ * Minimal RV64I interpreter core, Rhino-compatible ES5.
+ *
+ * Registers and PC use RV64Word {hi, lo} pairs. Physical RAM is sparse,
+ * byte-addressed, little-endian, and currently limited to a 32-bit bus.
+ * Load after rv64-word.js. Privileged execution and MMU are separate stages.
+ */
+(function (root) {
+    "use strict";
+
+    var W;
+    function sign(value, bits) {
+        var shift = 32 - bits;
+        return (value << shift) >> shift;
+    }
+    function immI(ins) { return W.fromSigned32(sign(ins >>> 20, 12)); }
+    function immS(ins) {
+        return W.fromSigned32(sign(((ins >>> 25) << 5) | ((ins >>> 7) & 31), 12));
+    }
+    function immB(ins) {
+        return W.fromSigned32(sign(((ins >>> 31) << 12) |
+            (((ins >>> 7) & 1) << 11) | (((ins >>> 25) & 63) << 5) |
+            (((ins >>> 8) & 15) << 1), 13));
+    }
+    function immU(ins) { return W.fromSigned32(ins & 0xfffff000); }
+    function immJ(ins) {
+        return W.fromSigned32(sign(((ins >>> 31) << 20) |
+            (((ins >>> 12) & 255) << 12) | (((ins >>> 20) & 1) << 11) |
+            (((ins >>> 21) & 1023) << 1), 21));
+    }
+    function sext32(value) { return W.fromSigned32(value | 0); }
+
+    function RV64VM(options) {
+        options = options || {};
+        W = root.RV64Word;
+        if (!W) throw new Error("Load src/rv64-word.js before src/rv64.js");
+        this.ramBase = options.ramBase === undefined ? 0x80000000 : options.ramBase;
+        this.ramSize = options.ramSize || (128 * 1024 * 1024);
+        this.ramPageSize = 4096;
+        this.ramPages = {};
+        this.regs = new Array(32);
+        this.pc = W.fromUnsigned32(this.ramBase);
+        this.halted = false;
+        this.steps = 0;
+        this.output = "";
+        this.onOutput = options.onOutput || null;
+        this.uartBase = options.uartBase === undefined ? 0x10000000 : options.uartBase;
+        this._memory = options.memory || null;
+        var i;
+        for (i = 0; i < 32; i++) this.regs[i] = W.create(0, 0);
+    }
+
+    RV64VM.prototype._address = function (address, width) {
+        var high = address.hi | 0;
+        var low = address.lo >>> 0;
+        var offset;
+        if (high !== 0) throw new Error("RV64 physical address exceeds current 32-bit bus: " + W.toHex(address));
+        if (low < (this.ramBase >>> 0)) throw new Error("RAM access below base: 0x" + low.toString(16));
+        offset = low - (this.ramBase >>> 0);
+        if (offset + width > this.ramSize) throw new Error("RAM access out of range: 0x" + low.toString(16));
+        return offset;
+    };
+
+    RV64VM.prototype._readByte = function (offset) {
+        var page = this.ramPages[Math.floor(offset / this.ramPageSize)];
+        return page ? page[offset & 4095] : 0;
+    };
+    RV64VM.prototype._writeByte = function (offset, value) {
+        var index = Math.floor(offset / this.ramPageSize);
+        var page = this.ramPages[index];
+        var i;
+        if (!page) {
+            page = new Array(this.ramPageSize);
+            for (i = 0; i < this.ramPageSize; i++) page[i] = 0;
+            this.ramPages[index] = page;
+        }
+        page[offset & 4095] = value & 255;
+    };
+    RV64VM.prototype.load8 = function (a) {
+        if (a.hi === 0 && (a.lo >>> 0) >= this.uartBase && (a.lo >>> 0) < this.uartBase + 8) return 0;
+        return this._readByte(this._address(a, 1));
+    };
+    RV64VM.prototype.load16 = function (a) {
+        var o = this._address(a, 2);
+        return this._readByte(o) | (this._readByte(o + 1) << 8);
+    };
+    RV64VM.prototype.load32 = function (a) {
+        var o = this._address(a, 4);
+        return (this._readByte(o) | (this._readByte(o + 1) << 8) |
+            (this._readByte(o + 2) << 16) | (this._readByte(o + 3) << 24)) | 0;
+    };
+    RV64VM.prototype.load64 = function (a) {
+        return W.create(this.load32(W.add(a, W.create(0, 4))), this.load32(a));
+    };
+    RV64VM.prototype.store8 = function (a, value) {
+        if (a.hi === 0 && (a.lo >>> 0) === this.uartBase) {
+            var ch = String.fromCharCode(value & 255);
+            this.output += ch;
+            if (this.onOutput) this.onOutput(ch);
+            return;
+        }
+        this._writeByte(this._address(a, 1), value);
+    };
+    RV64VM.prototype.store16 = function (a, value) {
+        var o = this._address(a, 2);
+        this._writeByte(o, value);
+        this._writeByte(o + 1, value >>> 8);
+    };
+    RV64VM.prototype.store32 = function (a, value) {
+        var o = this._address(a, 4);
+        this._writeByte(o, value);
+        this._writeByte(o + 1, value >>> 8);
+        this._writeByte(o + 2, value >>> 16);
+        this._writeByte(o + 3, value >>> 24);
+    };
+    RV64VM.prototype.store64 = function (a, value) {
+        this.store32(a, value.lo);
+        this.store32(W.add(a, W.create(0, 4)), value.hi);
+    };
+    RV64VM.prototype._write = function (rd, value) {
+        if (rd !== 0) this.regs[rd] = W.create(value.hi, value.lo);
+        this.regs[0] = W.create(0, 0);
+    };
+    RV64VM.prototype.loadProgram = function (words, address) {
+        var base = address === undefined ? this.pc : address;
+        var i;
+        for (i = 0; i < words.length; i++) {
+            this.store32(W.add(base, W.create(0, i * 4)), words[i] | 0);
+        }
+        this.pc = W.create(base.hi, base.lo);
+    };
+
+    RV64VM.prototype.step = function () {
+        if (this.halted) return false;
+        var pc = this.pc;
+        var ins = this.load32(pc) >>> 0;
+        var opcode = ins & 127, rd = (ins >>> 7) & 31;
+        var f3 = (ins >>> 12) & 7, rs1 = (ins >>> 15) & 31;
+        var rs2 = (ins >>> 20) & 31, f7 = ins >>> 25;
+        var a = this.regs[rs1], b = this.regs[rs2];
+        var next = W.add(pc, W.create(0, 4));
+        var value, address, take, shamt;
+        switch (opcode) {
+        case 0x37: value = immU(ins); break; // LUI
+        case 0x17: value = W.add(pc, immU(ins)); break; // AUIPC
+        case 0x6f: // JAL
+            this._write(rd, next);
+            next = W.add(pc, immJ(ins));
+            value = null;
+            break;
+        case 0x67: // JALR
+            if (f3 !== 0) throw new Error("Illegal JALR");
+            this._write(rd, next);
+            next = W.bitAnd(W.add(a, immI(ins)), W.create(-1, -2));
+            value = null;
+            break;
+        case 0x63: // Conditional branches
+            if (f3 === 0) take = W.equal(a, b);
+            else if (f3 === 1) take = !W.equal(a, b);
+            else if (f3 === 4) take = W.compareSigned(a, b) < 0;
+            else if (f3 === 5) take = W.compareSigned(a, b) >= 0;
+            else if (f3 === 6) take = W.compareUnsigned(a, b) < 0;
+            else if (f3 === 7) take = W.compareUnsigned(a, b) >= 0;
+            else throw new Error("Illegal branch funct3");
+            if (take) next = W.add(pc, immB(ins));
+            value = null;
+            break;
+        case 0x03: // Loads
+            address = W.add(a, immI(ins));
+            if (f3 === 0) value = W.fromSigned32(sign(this.load8(address), 8));
+            else if (f3 === 1) value = W.fromSigned32(sign(this.load16(address), 16));
+            else if (f3 === 2) value = sext32(this.load32(address));
+            else if (f3 === 3) value = this.load64(address);
+            else if (f3 === 4) value = W.fromUnsigned32(this.load8(address));
+            else if (f3 === 5) value = W.fromUnsigned32(this.load16(address));
+            else if (f3 === 6) value = W.fromUnsigned32(this.load32(address));
+            else throw new Error("Illegal load funct3");
+            break;
+        case 0x23: // Stores
+            address = W.add(a, immS(ins));
+            if (f3 === 0) this.store8(address, b.lo);
+            else if (f3 === 1) this.store16(address, b.lo);
+            else if (f3 === 2) this.store32(address, b.lo);
+            else if (f3 === 3) this.store64(address, b);
+            else throw new Error("Illegal store funct3");
+            value = null;
+            break;
+        case 0x13: // OP-IMM
+            shamt = rs2;
+            if (f3 === 0) value = W.add(a, immI(ins));
+            else if (f3 === 2) value = W.fromUnsigned32(W.compareSigned(a, immI(ins)) < 0 ? 1 : 0);
+            else if (f3 === 3) value = W.fromUnsigned32(W.compareUnsigned(a, immI(ins)) < 0 ? 1 : 0);
+            else if (f3 === 4) value = W.xor(a, immI(ins));
+            else if (f3 === 6) value = W.or(a, immI(ins));
+            else if (f3 === 7) value = W.and(a, immI(ins));
+            else if (f3 === 1 && (ins >>> 26) === 0) value = W.shiftLeft(a, shamt);
+            else if (f3 === 5 && (ins >>> 26) === 0) value = W.shiftRightUnsigned(a, shamt);
+            else if (f3 === 5 && (ins >>> 26) === 16) value = W.shiftRightSigned(a, shamt);
+            else throw new Error("Illegal OP-IMM");
+            break;
+        case 0x1b: // OP-IMM-32
+            shamt = rs2 & 31;
+            if (f3 === 0) value = sext32((a.lo + sign(ins >>> 20, 12)) | 0);
+            else if (f3 === 1 && f7 === 0) value = sext32(a.lo << shamt);
+            else if (f3 === 5 && f7 === 0) value = sext32(a.lo >>> shamt);
+            else if (f3 === 5 && f7 === 32) value = sext32(a.lo >> shamt);
+            else throw new Error("Illegal OP-IMM-32");
+            break;
+        case 0x33: // OP
+            if (f7 === 0 && f3 === 0) value = W.add(a, b);
+            else if (f7 === 32 && f3 === 0) value = W.subtract(a, b);
+            else if (f7 === 0 && f3 === 1) value = W.shiftLeft(a, b.lo & 63);
+            else if (f7 === 0 && f3 === 2) value = W.fromUnsigned32(W.compareSigned(a, b) < 0 ? 1 : 0);
+            else if (f7 === 0 && f3 === 3) value = W.fromUnsigned32(W.compareUnsigned(a, b) < 0 ? 1 : 0);
+            else if (f7 === 0 && f3 === 4) value = W.xor(a, b);
+            else if (f7 === 0 && f3 === 5) value = W.shiftRightUnsigned(a, b.lo & 63);
+            else if (f7 === 32 && f3 === 5) value = W.shiftRightSigned(a, b.lo & 63);
+            else if (f7 === 0 && f3 === 6) value = W.or(a, b);
+            else if (f7 === 0 && f3 === 7) value = W.and(a, b);
+            else throw new Error("Illegal OP");
+            break;
+        case 0x3b: // OP-32
+            if (f7 === 0 && f3 === 0) value = sext32((a.lo + b.lo) | 0);
+            else if (f7 === 32 && f3 === 0) value = sext32((a.lo - b.lo) | 0);
+            else if (f7 === 0 && f3 === 1) value = sext32(a.lo << (b.lo & 31));
+            else if (f7 === 0 && f3 === 5) value = sext32(a.lo >>> (b.lo & 31));
+            else if (f7 === 32 && f3 === 5) value = sext32(a.lo >> (b.lo & 31));
+            else throw new Error("Illegal OP-32");
+            break;
+        case 0x0f: // FENCE / FENCE.I are ordering no-ops in this single-hart interpreter
+            if (f3 !== 0 && f3 !== 1) throw new Error("Illegal FENCE");
+            value = null;
+            break;
+        case 0x73:
+            if (ins === 0x00100073) { this.halted = true; value = null; }
+            else throw new Error("RV64 privileged/CSR instruction not implemented yet");
+            break;
+        default: throw new Error("Unsupported RV64 opcode 0x" + opcode.toString(16));
+        }
+        if (value !== null && value !== undefined) this._write(rd, value);
+        if ((next.lo & 3) !== 0) throw new Error("RV64 instruction address misaligned: " + W.toHex(next));
+        this.pc = next;
+        this.steps++;
+        return !this.halted;
+    };
+    RV64VM.prototype.run = function (maxSteps) {
+        var limit = maxSteps || 100000, count = 0;
+        while (!this.halted && count < limit) { this.step(); count++; }
+        return { halted: this.halted, steps: count, pc: W.toHex(this.pc), output: this.output };
+    };
+
+    root.RV64VM = RV64VM;
+}(this));
