@@ -262,6 +262,7 @@
         this._setCSR(0x302, W.create(0, 0));
         this._setCSR(0x303, W.create(0, 0));
         this._setCSR(0x304, W.create(0, 0));
+        this._setCSR(0x306, W.create(0, 0)); // mcounteren; no user counters are exposed.
         this._setCSR(0x344, W.create(0, 0));
         this._setCSR(0x340, W.create(0, 0)); // mscratch
         this._setCSR(0x105, W.create(0, 0));
@@ -287,7 +288,7 @@
         return number === 0x100 || number === 0x104 || number === 0x105 ||
             number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
             number === 0x300 || number === 0x301 || number === 0x302 || number === 0x303 || number === 0x304 ||
-            number === 0x305 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
+            number === 0x305 || number === 0x306 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
             number === 0x344 ||
             (number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
             (number >= 0x3b0 && number <= 0x3ef) ||
@@ -347,6 +348,7 @@
             throw new Error("Write to read-only CSR 0x" + number.toString(16));
         }
         if (number === 0x300) value = W.create(0x0000000a, value.lo & 0x007e19aa);
+        if (number === 0x306) value = W.create(0, 0); // No cycle/time/instret/HPM counters are implemented.
         this._setCSR(number, value);
     };
     RV64VM.prototype.setInterrupt = function (cause, pending) {
