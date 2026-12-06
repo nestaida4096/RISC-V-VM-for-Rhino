@@ -51,6 +51,10 @@ assertThrows(function () {
 }, "only architecture rv32", "reject RV64 until RV64 backend exists");
 
 assertThrows(function () {
+    RV32VMAdapter.createLinuxMachine({ name: "   " });
+}, "name must not be empty", "reject whitespace-only VM name");
+
+assertThrows(function () {
     RV32VMAdapter.createLinuxMachine({ cpu: { cores: 2 } });
 }, "exactly one hart", "reject multiple harts");
 
