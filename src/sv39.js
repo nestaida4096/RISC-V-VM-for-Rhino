@@ -1,20 +1,23 @@
 /*
- * Initial Sv39 page-table walker for RV64.
+ * Sv39 page-table walker with a software TLB.
  *
- * This module exposes translation independently first. Physical accesses are
- * intentionally constrained to the current RV64 core's 32-bit RAM bus.
- * Load after rv64-word.js and rv64.js.
+ * Rhino-compatible ES5. Physical accesses remain limited to the RV64 core's
+ * current 32-bit bus. Load after rv64-word.js and rv64.js.
  */
 (function (root) {
     "use strict";
 
-    function install(vm) {
+    function install(vm, options) {
         var W = root.RV64Word;
+        options = options || {};
         if (!W || !vm || typeof vm.load64 !== "function" || typeof vm.store64 !== "function") {
             throw new Error("Sv39 requires RV64Word and an initialized RV64VM");
         }
         var physicalLoad64 = vm.load64;
         var physicalStore64 = vm.store64;
+        var tlb = [];
+        var maxEntries = options.tlbEntries || 256;
+        var stats = { hits: 0, misses: 0, invalidations: 0, evictions: 0 };
 
         function pageFault(access, va, reason) {
             var cause = access === "fetch" ? 12 : (access === "load" ? 13 : 15);
@@ -41,6 +44,70 @@
             if (ppn < 0 || ppn > 0xfffff) throw new Error("physical PPN exceeds 32-bit bus");
             return W.fromUnsigned32(ppn * 4096 + offset);
         }
+        function pageShift(level) { return level === 2 ? 30 : (level === 1 ? 21 : 12); }
+        function virtualBase(va, shift) {
+            return W.shiftLeft(W.shiftRightUnsigned(va, shift), shift);
+        }
+        function findEntry(va, asid) {
+            var i, entry, base;
+            for (i = tlb.length - 1; i >= 0; i--) {
+                entry = tlb[i];
+                if (!entry.global && entry.asid !== asid) continue;
+                base = virtualBase(va, entry.shift);
+                if (W.equal(base, entry.vaBase)) return entry;
+            }
+            return null;
+        }
+        function checkPermission(entry, access, effectivePrivilege, status, va) {
+            var flags = entry.flags;
+            var readable = (flags & 2) !== 0;
+            var writable = (flags & 4) !== 0;
+            var executable = (flags & 8) !== 0;
+            var user = (flags & 16) !== 0;
+            var mxr = (status.lo >>> 19) & 1;
+            var sum = (status.lo >>> 18) & 1;
+            var allowed = access === "fetch" ? executable :
+                (access === "load" ? (readable || (mxr && executable)) : writable);
+            if (!allowed) pageFault(access, va, "PTE permission denied");
+            if (effectivePrivilege === 0 && !user) pageFault(access, va, "U-mode access to supervisor page");
+            if (effectivePrivilege === 1 && user &&
+                (access === "fetch" || !sum)) pageFault(access, va, "S-mode access to user page");
+        }
+        function updateAccessDirty(entry, access, va) {
+            var needed = 0x40 | (access === "store" ? 0x80 : 0);
+            if ((entry.flags & needed) === needed) return;
+            entry.flags |= needed;
+            try {
+                physicalStore64.call(vm, entry.pteAddress,
+                    W.create(entry.pte.hi, (entry.pte.lo & ~255) | entry.flags));
+                entry.pte = W.create(entry.pte.hi, (entry.pte.lo & ~255) | entry.flags);
+            } catch (updateError) {
+                accessFault(access, va, "PTE A/D update failed: " + updateError.message);
+            }
+        }
+        function resolveEntry(entry, va, access, effectivePrivilege, status) {
+            var vpn0 = (va.lo >>> 12) & 511;
+            var vpn1 = (va.lo >>> 21) & 511;
+            var ppn = entry.ppn;
+            var finalPpn;
+            checkPermission(entry, access, effectivePrivilege, status, va);
+            updateAccessDirty(entry, access, va);
+            if (entry.level === 2) finalPpn = (ppn & ~0x3ffff) | (vpn1 << 9) | vpn0;
+            else if (entry.level === 1) finalPpn = (ppn & ~0x1ff) | vpn0;
+            else finalPpn = ppn;
+            try {
+                return physicalAddress(finalPpn, va.lo & 4095);
+            } catch (physicalError) {
+                accessFault(access, va, physicalError.message);
+            }
+        }
+        function addEntry(entry) {
+            if (tlb.length >= maxEntries) {
+                tlb.shift();
+                stats.evictions++;
+            }
+            tlb.push(entry);
+        }
         function translate(va, access) {
             var satp = vm.readCSR(0x180);
             var mode = (satp.hi >>> 28) & 15;
@@ -48,19 +115,27 @@
             var status = vm.readCSR(0x300);
             var mprv = (status.lo >>> 17) & 1;
             var mpp = (status.lo >>> 11) & 3;
+            var asid = (satp.hi >>> 12) & 0xffff;
             var vpn = [
                 (va.lo >>> 12) & 511,
                 (va.lo >>> 21) & 511,
                 ((va.hi & 0x7f) << 1) | ((va.lo >>> 30) & 1)
             ];
             var rootPpn, tablePpn, level, pteAddress, pte, flags, ppn;
-            var valid, readable, writable, executable, user, mxr, sum;
-            var allowed, lowerMask, finalPpn, offset;
+            var valid, readable, executable, globalMapping = false;
+            var lowerMask, entry, shift, finalBase, offset;
             if (mode === 0) return va;
             if (mode !== 8) pageFault(access, va, "unsupported SATP mode " + mode);
             if (access !== "fetch" && vm.privilege === 3 && mprv) effectivePrivilege = mpp;
             if (effectivePrivilege === 3) return va;
             if (!canonical(va)) pageFault(access, va, "non-canonical virtual address");
+
+            entry = findEntry(va, asid);
+            if (entry) {
+                stats.hits++;
+                return resolveEntry(entry, va, access, effectivePrivilege, status);
+            }
+            stats.misses++;
             if ((satp.hi & 0xfff) !== 0 || (satp.lo >>> 20) !== 0) {
                 accessFault(access, va, "root page table is outside the 32-bit physical bus");
             }
@@ -76,15 +151,14 @@
                 flags = pte.lo & 255;
                 valid = (flags & 1) !== 0;
                 readable = (flags & 2) !== 0;
-                writable = (flags & 4) !== 0;
                 executable = (flags & 8) !== 0;
-                user = (flags & 16) !== 0;
-                if (!valid || (writable && !readable)) pageFault(access, va, "invalid PTE");
+                if (!valid || ((flags & 4) && !readable)) pageFault(access, va, "invalid PTE");
                 if (!readable && !executable) {
                     if (level === 0) pageFault(access, va, "non-leaf PTE at level zero");
                     if ((pte.hi !== 0) || ((pte.lo >>> 30) !== 0)) {
                         accessFault(access, va, "next-level page table exceeds 32-bit physical bus");
                     }
+                    if (flags & 0x20) globalMapping = true;
                     tablePpn = (pte.lo >>> 10) & 0xfffff;
                     continue;
                 }
@@ -94,39 +168,55 @@
                 ppn = (pte.lo >>> 10) & 0xfffff;
                 lowerMask = level === 2 ? 0x3ffff : (level === 1 ? 0x1ff : 0);
                 if ((ppn & lowerMask) !== 0) pageFault(access, va, "misaligned superpage");
-                mxr = (status.lo >>> 19) & 1;
-                sum = (status.lo >>> 18) & 1;
-                allowed = access === "fetch" ? executable :
-                    (access === "load" ? (readable || (mxr && executable)) : writable);
-                if (!allowed) pageFault(access, va, "PTE permission denied");
-                if (effectivePrivilege === 0 && !user) pageFault(access, va, "U-mode access to supervisor page");
-                if (effectivePrivilege === 1 && user &&
-                    (access === "fetch" || !sum)) pageFault(access, va, "S-mode access to user page denied");
-                if (!(flags & 0x40) || (access === "store" && !(flags & 0x80))) {
-                    flags |= 0x40;
-                    if (access === "store") flags |= 0x80;
-                    pte = W.create(pte.hi, pte.lo | flags);
-                    try { physicalStore64.call(vm, pteAddress, pte); }
-                    catch (updateError) {
-                        accessFault(access, va, "PTE A/D update failed: " + updateError.message);
-                    }
-                }
-                finalPpn = ppn;
-                if (level >= 1) finalPpn |= vpn[0];
-                if (level === 2) finalPpn = (ppn & ~0x3ffff) |
-                    (vpn[1] << 9) | vpn[0];
-                else if (level === 1) finalPpn = (ppn & ~0x1ff) | vpn[0];
-                offset = va.lo & 4095;
-                try { return physicalAddress(finalPpn, offset); }
-                catch (physicalError) { accessFault(access, va, physicalError.message); }
+                globalMapping = globalMapping || ((flags & 0x20) !== 0);
+                shift = pageShift(level);
+                entry = {
+                    vaBase: virtualBase(va, shift),
+                    asid: asid,
+                    global: globalMapping,
+                    level: level,
+                    shift: shift,
+                    ppn: ppn,
+                    flags: flags,
+                    pte: W.create(pte.hi, pte.lo),
+                    pteAddress: pteAddress
+                };
+                checkPermission(entry, access, effectivePrivilege, status, va);
+                updateAccessDirty(entry, access, va);
+                addEntry(entry);
+                return resolveEntry(entry, va, access, effectivePrivilege, status);
             }
             pageFault(access, va, "page-table walk found no leaf PTE");
         }
 
-        vm.translateSv39 = translate;
-        if (typeof vm.flushTLB !== "function") {
-            vm.flushTLB = function () { vm.tlbGeneration = (vm.tlbGeneration || 0) + 1; };
+        /*
+         * null VA means all virtual addresses; null ASID means all ASIDs.
+         * ASID-specific fences deliberately preserve global translations.
+         */
+        function sfenceVMA(va, asid) {
+            var kept = [], i, entry, matchVA, matchASID;
+            for (i = 0; i < tlb.length; i++) {
+                entry = tlb[i];
+                matchVA = va === null || va === undefined ||
+                    W.equal(entry.vaBase, virtualBase(va, entry.shift));
+                matchASID = asid === null || asid === undefined ||
+                    (!entry.global && entry.asid === (asid & 0xffff));
+                if (matchVA && matchASID) stats.invalidations++;
+                else kept.push(entry);
+            }
+            tlb = kept;
         }
+        function flushTLB() {
+            stats.invalidations += tlb.length;
+            tlb = [];
+            vm.tlbGeneration = (vm.tlbGeneration || 0) + 1;
+        }
+
+        vm.translateSv39 = translate;
+        vm.sfenceVMA = sfenceVMA;
+        vm.flushTLB = flushTLB;
+        vm.tlbStats = stats;
+        vm.getTLBEntryCount = function () { return tlb.length; };
         return vm;
     }
 
