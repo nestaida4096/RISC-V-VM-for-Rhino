@@ -1,0 +1,161 @@
+/*
+ * Real Linux Image + upstream OpenSBI boot diagnostic.
+ *
+ * Requires generated files:
+ *   dist/opensbi/fw_jump-base64.js
+ *   dist/rv64-linux/images-base64.js
+ *
+ * Prints the Sv39 page-table walk that caused the first S-mode page fault.
+ * This is a diagnostic runner, not a pass/fail Linux boot test.
+ */
+load("src/rv64-word.js");
+load("src/rv64.js");
+load("src/sv39.js");
+load("src/rv64-fdt.js");
+load("src/rv64-uart16550.js");
+load("src/rv64-clint.js");
+load("src/rv64-plic.js");
+load("src/rv64-platform.js");
+load("src/rv64-elf.js");
+load("src/rv64-linux-machine.js");
+load("src/rv64-linux-image.js");
+load("src/rv64-opensbi.js");
+load("dist/opensbi/fw_jump-base64.js");
+load("dist/rv64-linux/images-base64.js");
+
+var W = RV64Word;
+function decodeBase64(input) {
+    var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var output = [], i, a, b, c, d, n;
+    if (typeof input !== "string" || (input.length & 3) !== 0) {
+        throw new Error("Invalid Base64 image wrapper");
+    }
+    for (i = 0; i < input.length; i += 4) {
+        a = alphabet.indexOf(input.charAt(i));
+        b = alphabet.indexOf(input.charAt(i + 1));
+        c = input.charAt(i + 2) === "=" ? 0 : alphabet.indexOf(input.charAt(i + 2));
+        d = input.charAt(i + 3) === "=" ? 0 : alphabet.indexOf(input.charAt(i + 3));
+        if (a < 0 || b < 0 || c < 0 || d < 0) {
+            throw new Error("Invalid Base64 data at offset " + i);
+        }
+        n = (a << 18) | (b << 12) | (c << 6) | d;
+        output.push((n >>> 16) & 255);
+        if (input.charAt(i + 2) !== "=") output.push((n >>> 8) & 255);
+        if (input.charAt(i + 3) !== "=") output.push(n & 255);
+    }
+    return output;
+}
+function wordHex(value) {
+    return value ? W.toHex(value) : "n/a";
+}
+function printWalk(trace) {
+    if (!trace) {
+        print("Sv39 walk trace: unavailable");
+        return;
+    }
+    print("Sv39 walk: outcome=" + trace.outcome +
+        " access=" + trace.access +
+        " VA=" + wordHex(trace.virtualAddress) +
+        " SATP=" + wordHex(trace.satp) +
+        " mode=" + trace.mode +
+        " ASID=" + trace.asid +
+        " privilege=" + trace.privilege +
+        " effectivePrivilege=" + trace.effectivePrivilege +
+        " TLB=" + trace.tlb);
+    if (trace.rootPpn) print("Sv39 root PPN=" + wordHex(trace.rootPpn));
+    for (var i = 0; i < trace.steps.length; i++) {
+        var item = trace.steps[i];
+        print("  level=" + item.level +
+            " tablePPN=" + wordHex(item.tablePpn) +
+            " PTE_PA=" + wordHex(item.pteAddress) +
+            " PTE=" + wordHex(item.pte) +
+            " flags=0x" + item.flags.toString(16));
+    }
+    if (trace.failedLevel !== undefined) print("  failedLevel=" + trace.failedLevel);
+    if (trace.leafLevel !== undefined) print("  leafLevel=" + trace.leafLevel);
+    if (trace.leafPpn) print("  leafPPN=" + wordHex(trace.leafPpn));
+    if (trace.pteAddress) print("  leafPTE_PA=" + wordHex(trace.pteAddress));
+    if (trace.pte) print("  leafPTE=" + wordHex(trace.pte));
+    if (trace.flags !== undefined) print("  leafFlags=0x" + trace.flags.toString(16));
+    if (trace.physicalAddress) print("  translatedPA=" + wordHex(trace.physicalAddress));
+    if (trace.error) print("  walkError=" + trace.error);
+}
+if (typeof RV64OpenSBIBase64 !== "string" ||
+    typeof RV64LinuxKernelBase64 !== "string" ||
+    typeof RV64LinuxInitrdBase64 !== "string") {
+    throw new Error("Missing generated firmware/kernel/initramfs Base64 wrappers");
+}
+var firmwareBytes = decodeBase64(RV64OpenSBIBase64);
+var kernelBytes = decodeBase64(RV64LinuxKernelBase64);
+var initrdBytes = decodeBase64(RV64LinuxInitrdBase64);
+print("OpenSBI bytes=" + firmwareBytes.length +
+    " kernel Image bytes=" + kernelBytes.length +
+    " initramfs bytes=" + initrdBytes.length);
+
+var machine = RV64LinuxMachine.create({
+    ramBase: W.fromUnsigned32(0x80000000),
+    ramSize: 128 * 1024 * 1024,
+    hartId: 0
+});
+var bootInfo = RV64LinuxImage.prepare(machine, kernelBytes, initrdBytes, {
+    bootargs: "console=ttyS0 earlycon=sbi rdinit=/init",
+    isa: "rv64imac_zicsr_zifencei"
+});
+var boot = RV64OpenSBI.launchLinux(machine, firmwareBytes, bootInfo);
+var vm = machine.vm;
+print("OpenSBI entry=" + wordHex(boot.handoff.pc) +
+    " Linux entry=" + wordHex(bootInfo.kernelEntry) +
+    " DTB=" + wordHex(bootInfo.dtbAddress) +
+    " initrd=" + wordHex(bootInfo.initrdStart) + ".." + wordHex(bootInfo.initrdEnd));
+
+var maxSteps = 12000000;
+var steps = 0;
+var handedOff = false;
+var fault = null;
+var trapCounts = {};
+var beforeTrapCount, trap;
+for (steps = 0; steps < maxSteps; steps++) {
+    if (vm.privilege === 1 && W.equal(vm.pc, bootInfo.kernelEntry)) handedOff = true;
+    beforeTrapCount = vm.trapCount || 0;
+    vm.step();
+    if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap) {
+        trap = vm.lastTrap;
+        trapCounts[trap.cause] = (trapCounts[trap.cause] || 0) + 1;
+        if (handedOff && !fault &&
+            (trap.cause === 12 || trap.cause === 13 || trap.cause === 15 ||
+             trap.cause === 1 || trap.cause === 5 || trap.cause === 7)) {
+            fault = {
+                cause: trap.cause,
+                delegated: trap.delegated,
+                from: trap.from,
+                to: trap.to,
+                value: trap.value,
+                pc: W.create(vm.pc.hi, vm.pc.lo),
+                trace: vm.lastSv39Walk
+            };
+            break;
+        }
+    }
+}
+print("steps=" + steps +
+    " handedOff=" + handedOff +
+    " privilege=" + vm.privilege +
+    " pc=" + wordHex(vm.pc) +
+    " trapCount=" + (vm.trapCount || 0) +
+    " trapCauses=" + JSON.stringify(trapCounts));
+print("UART tail=" + vm.output.substring(Math.max(0, vm.output.length - 1000)));
+if (fault) {
+    print("FIRST S-MODE MEMORY FAULT: cause=" + fault.cause +
+        " delegated=" + fault.delegated +
+        " from=" + fault.from +
+        " to=" + fault.to +
+        " tval=" + wordHex(fault.value) +
+        " trapPC=" + wordHex(fault.pc));
+    print("sepc=" + wordHex(vm.csrs[fault.delegated ? 0x141 : 0x341]) +
+        " stvec=" + wordHex(vm.csrs[0x105]) +
+        " satp=" + wordHex(vm.csrs[0x180]));
+    printWalk(fault.trace);
+} else {
+    print("No S-mode memory fault observed within the diagnostic step limit.");
+    printWalk(vm.lastSv39Walk);
+}
