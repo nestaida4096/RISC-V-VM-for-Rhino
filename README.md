@@ -8,6 +8,33 @@ For a guided explanation of the project structure, Linux guest operation,
 interactive serial I/O, measured performance, and current verification status,
 see the [Japanese project overview](docs/PROJECT_OVERVIEW.ja.md).
 
+The RV64 / ISO / firmware expansion is tracked in the
+[RV64・UEFI implementation roadmap](docs/RV64-UEFI-ROADMAP.ja.md). The shared
+configuration model is an initial foundation only; RV64 execution, virtual
+storage, ISO boot, OpenSBI loading, and EDK2 UEFI boot are not yet implemented.
+
+## Shared VM configuration model
+
+Load `src/vm-config.js` independently to normalize and validate a common
+configuration object for the planned RV32 / RV64 VM manager:
+
+```javascript
+load("src/vm-config.js");
+
+var config = RVVMConfig.normalize({
+    name: "Linux RV64",
+    architecture: "riscv64",
+    machine: "virt",
+    cpu: { cores: 1, extensions: ["i", "m", "a", "zicsr", "zifencei"] },
+    memory: { sizeMiB: 2048 },
+    firmware: { mode: "opensbi" },
+    storage: [{ type: "cdrom", path: "linux-rv64.iso", bootable: true }]
+});
+```
+
+This model validates configuration data only. It does not instantiate an RV64
+CPU, open ISO files, or provide the selected firmware/device backends.
+
 ## Module load order
 
 Load these scripts in the listed order from the Rhino host:
@@ -118,16 +145,16 @@ space does not eagerly allocate 128 MiB of JavaScript array entries.
 
 ## Important limitations
 
-The current target is single-hart RV32IMA and has no virtio block device, FPU,
-or PMP enforcement. The demonstrated Linux workflow uses an uncompressed,
-little-endian RV32 Linux `Image` and an initramfs containing `/init`; the host
-supplies these bytes, and this project does not implement filesystem access
-or kernel decompression. An interactive Linux 6.12.1 / BusyBox shell boot has
-been verified, but this does not imply complete Linux compatibility.
-Instruction/CSR corner cases, interrupt timing, UART receive behavior, PLIC
-source behavior, SBI conformance, and platform-specific Linux driver
-expectations still require broader end-to-end validation. Reboot and poweroff
-coordination are also still under verification.
+The current execution target is single-hart RV32IMA and has no virtio block
+device, FPU, or PMP enforcement. The demonstrated Linux workflow uses an
+uncompressed, little-endian RV32 Linux `Image` and an initramfs containing
+`/init`; the host supplies these bytes, and this project does not implement
+filesystem access or kernel decompression. An interactive Linux 6.12.1 /
+BusyBox shell boot has been verified, but this does not imply complete Linux
+compatibility. Instruction/CSR corner cases, interrupt timing, UART receive
+behavior, PLIC source behavior, SBI conformance, and platform-specific Linux
+driver expectations still require broader end-to-end validation. Reboot and
+poweroff coordination are also still under verification.
 
 ELF32 fixed-address loading is available separately for firmware and
 bare-metal images.
