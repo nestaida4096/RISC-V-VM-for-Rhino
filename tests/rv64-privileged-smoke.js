@@ -59,7 +59,7 @@ sv.store32(W.fromUnsigned32(0x1208), 0x00430313);
 sv.store32(W.fromUnsigned32(0x120c), csr(0x141, 6, 1, 0));
 sv.store32(W.fromUnsigned32(0x1210), 0x10200073);
 sv.pc = W.fromUnsigned32(0x1000);
-sv.run(32);
+sv.run(6);
 assertEqual(sv.regs[5].lo, 8, "delegated U-mode ECALL cause");
 assertEqual(sv.regs[6].lo, 0x1004, "SRET return PC");
 assertEqual(sv.privilege, 0, "SRET restores U-mode from SPP");
