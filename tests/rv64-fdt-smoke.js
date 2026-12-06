@@ -51,13 +51,15 @@ eq(be32(p["/memory@0000000210000000|reg"],8),0,"memory size high cell");
 eq(be32(p["/memory@0000000210000000|reg"],12),0x20000000,"memory size low cell");
 eq(p["/soc/clint@0000000002000000|reg"].length,16,"CLINT 64-bit reg tuple");
 eq(p["/soc/serial@0000000010000000|reg"].length,16,"UART 64-bit reg tuple");
-eq(p["/soc/clint@0000000002000000|interrupts-extended"].length,16,"CLINT hart phandles use 32-bit cells");
+eq(p["/soc/clint@0000000002000000|interrupts-extended"].length,16,"CLINT interrupt tuples use 32-bit cells");
+eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],0),2,"CLINT references CPU interrupt-controller phandle");
+eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],4),3,"CLINT machine software interrupt cause");
 
 var vm=new RV64VM({ramBase:memoryBase,ramSize:0x20000});
 var written=RV64FDT.writeLinuxDTB(vm,W.add(memoryBase,W.fromUnsigned32(0x1000)),{
     memoryBase:memoryBase,memorySize:memorySize
 });
-eq(written.size,bytes.length>0?written.size:0,"DTB write result size");
+eq(written.size,written.bytes.length,"DTB write result size");
 eq(vm.load32(W.add(memoryBase,W.fromUnsigned32(0x1000)))>>>0,0xd00dfeed,"DTB copied into high RAM");
 eq(vm.load32(W.add(memoryBase,W.fromUnsigned32(0x1004)))>>>0,written.size,"copied DTB total size");
 print("PASS: RV64 DTB 64-bit address/size cells, high RAM/initrd addresses, device reg tuples, and memory copy");
