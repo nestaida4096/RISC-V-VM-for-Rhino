@@ -25,14 +25,19 @@ jobs:
         shell: bash
         run: mkdir -p logs
 
-      - name: Set up GraalVM Community 23.1.2
-        uses: graalvm/setup-graalvm@v1
+      - name: Set up GraalVM Community JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: graalvm-community
-          version: "23.1.2"
           java-version: "17"
-          components: "js"
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install GraalJS component
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gu install js
+          java -version
+          js --version
 
       - name: Install OpenSBI cross-build dependencies
         shell: bash
