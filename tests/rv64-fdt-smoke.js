@@ -54,6 +54,8 @@ eq(p["/soc/serial@0000000010000000|reg"].length,16,"UART 64-bit reg tuple");
 eq(p["/soc/clint@0000000002000000|interrupts-extended"].length,16,"CLINT interrupt tuples use 32-bit cells");
 eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],0),2,"CLINT references CPU interrupt-controller phandle");
 eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],4),3,"CLINT machine software interrupt cause");
+eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],8),2,"CLINT second CPU interrupt-controller phandle");
+eq(be32(p["/soc/clint@0000000002000000|interrupts-extended"],12),7,"CLINT machine timer interrupt cause");
 
 var vm=new RV64VM({ramBase:memoryBase,ramSize:0x20000});
 var written=RV64FDT.writeLinuxDTB(vm,W.add(memoryBase,W.fromUnsigned32(0x1000)),{
