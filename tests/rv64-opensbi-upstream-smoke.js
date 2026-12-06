@@ -65,6 +65,13 @@ if (W.compareUnsigned(validation.entry,base)<0) {
     throw new Error("OpenSBI ELF entry is below guest RAM: "+W.toHex(validation.entry));
 }
 var firmware = RV64OpenSBI.load(vm,firmwareBytes);
+for (bi=0;bi<validation.segments.length;bi++) {
+    var loadSegment=validation.segments[bi];
+    if (W.compareUnsigned(loadSegment.address,nextStage)<0 &&
+        W.compareUnsigned(nextStage,loadSegment.end)<0) {
+        throw new Error("OpenSBI PT_LOAD overlaps configured FW_JUMP next-stage address");
+    }
+}
 var boot = RV64OpenSBI.start(vm,firmware,dtbAddress);
 eq(boot.privilege,3,"firmware starts in M-mode");
 eq(W.toHex(vm.regs[10]),"0x0000000000000000","a0 carries hart 0");
@@ -75,7 +82,7 @@ var firstIllegal = null;
 var firstTrap = null;
 var steps = 0;
 var handedOff = false;
-var beforePc, beforeCause, afterCause, beforeMepc, ins16, rawInstruction;
+var beforePc, beforeCause, afterCause, ins16, rawInstruction;
 for (steps=0; steps<maxSteps; steps++) {
     if (vm.privilege===1 && sameAddress(vm.pc,nextStage)) {
         handedOff=true;
@@ -84,8 +91,6 @@ for (steps=0; steps<maxSteps; steps++) {
     beforePc=W.create(vm.pc.hi,vm.pc.lo);
     beforeCause=W.create((vm.csrs[0x342]||W.create(0,0)).hi,
         (vm.csrs[0x342]||W.create(0,0)).lo);
-    beforeMepc=W.create((vm.csrs[0x341]||W.create(0,0)).hi,
-        (vm.csrs[0x341]||W.create(0,0)).lo);
     ins16=vm.load16(beforePc);
     rawInstruction=(ins16&3)===3 ? vm.load32(beforePc) : ins16;
     vm.step();
