@@ -72,13 +72,22 @@
     RV64VM.prototype._setCSR = function (number, value) {
         this.csrs[number] = W.create(value.hi, value.lo);
     };
+    RV64VM.prototype._hasCSR = function (number) {
+        return number === 0x100 || number === 0x104 || number === 0x105 ||
+            number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 ||
+            number === 0x300 || number === 0x302 || number === 0x303 || number === 0x304 ||
+            number === 0x305 || number === 0x341 || number === 0x342 || number === 0x343 ||
+            number === 0x344;
+    };
     RV64VM.prototype.readCSR = function (number) {
+        if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x100) return W.and(this.csrs[0x300] || W.create(0, 0), W.fromUnsigned32(0x000de122));
         if (number === 0x104) return W.and(this.csrs[0x304] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
         if (number === 0x144) return W.and(this.csrs[0x344] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
         return this.csrs[number] || W.create(0, 0);
     };
     RV64VM.prototype.writeCSR = function (number, value) {
+        if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x100) {
             var status = this.csrs[0x300] || W.create(0, 0);
             this._setCSR(0x300, W.or(
@@ -215,7 +224,21 @@
     RV64VM.prototype.step = function () {
         if (this.halted) return false;
         var pc = this.pc;
-        var ins = this.load32(pc) >>> 0;
+        var ins;
+        try {
+            if ((pc.lo & 3) !== 0) {
+                this._enterTrap(0, pc, pc);
+                this.steps++;
+                return true;
+            }
+            ins = this.load32(pc) >>> 0;
+        } catch (fetchError) {
+            var fetchText = String(fetchError && fetchError.message || fetchError);
+            if (fetchText.indexOf("RAM access") < 0 && fetchText.indexOf("physical address") < 0) throw fetchError;
+            this._enterTrap(1, pc, pc);
+            this.steps++;
+            return true;
+        }
         var opcode = ins & 127, rd = (ins >>> 7) & 31;
         var f3 = (ins >>> 12) & 7, rs1 = (ins >>> 15) & 31;
         var rs2 = (ins >>> 20) & 31, f7 = ins >>> 25;
@@ -365,6 +388,7 @@
                 var csrNumber = ins >>> 20;
                 var csrPrivilege = (csrNumber >>> 8) & 3;
                 var csrOld, csrSource, csrWrite = false;
+                if (!this._hasCSR(csrNumber)) throw new Error("Unsupported CSR 0x" + csrNumber.toString(16));
                 if (this.privilege < csrPrivilege) throw new Error("CSR privilege violation 0x" + csrNumber.toString(16));
                 if ((csrNumber >>> 10) === 3 && f3 !== 2 && f3 !== 3 && f3 !== 6 && f3 !== 7) {
                     throw new Error("Write to read-only CSR 0x" + csrNumber.toString(16));
