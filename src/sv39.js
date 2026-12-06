@@ -43,7 +43,7 @@
         }
         function translate(va, access) {
             var satp = vm.readCSR(0x180);
-            var mode = satp.hi >>> 31;
+            var mode = (satp.hi >>> 28) & 15;
             var effectivePrivilege = vm.privilege;
             var status = vm.readCSR(0x300);
             var mprv = (status.lo >>> 17) & 1;
@@ -58,9 +58,9 @@
             var allowed, lowerMask, finalPpn, offset;
             if (mode === 0) return va;
             if (mode !== 8) pageFault(access, va, "unsupported SATP mode " + mode);
-            if (!canonical(va)) pageFault(access, va, "non-canonical virtual address");
             if (access !== "fetch" && vm.privilege === 3 && mprv) effectivePrivilege = mpp;
             if (effectivePrivilege === 3) return va;
+            if (!canonical(va)) pageFault(access, va, "non-canonical virtual address");
             if ((satp.hi & 0xfff) !== 0 || (satp.lo >>> 20) !== 0) {
                 accessFault(access, va, "root page table is outside the 32-bit physical bus");
             }
@@ -105,7 +105,7 @@
                 if (!(flags & 0x40) || (access === "store" && !(flags & 0x80))) {
                     flags |= 0x40;
                     if (access === "store") flags |= 0x80;
-                    pte = W.create(pte.hi, (pte.lo & ~255) | flags);
+                    pte = W.create(pte.hi, pte.lo | flags);
                     try { physicalStore64.call(vm, pteAddress, pte); }
                     catch (updateError) {
                         accessFault(access, va, "PTE A/D update failed: " + updateError.message);
