@@ -60,6 +60,7 @@ assertEqual(W.toHex(superpage1g), "0x0000000040201345", "1 GiB superpage transla
 
 /* A misaligned superpage PPN must fault rather than silently alias. */
 vm.store64(W.fromUnsigned32(0x2008), W.fromUnsigned32((0x40001 << 10) | 0x1f));
+vm.sfenceVMA(W.fromUnsigned32(0x0000000040201345), null);
 assertThrows(function () {
     vm.translateSv39(W.fromUnsigned32(0x0000000040201345), "load");
 }, 13, "misaligned 1 GiB superpage");
