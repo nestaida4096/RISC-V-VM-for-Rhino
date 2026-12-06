@@ -113,7 +113,7 @@
                 }
                 finalPpn = ppn;
                 if (level >= 1) finalPpn |= vpn[0];
-                if (level === 2) finalPpn = (ppn & ~0x3ffff) | (vpn[2] << 18) |
+                if (level === 2) finalPpn = (ppn & ~0x3ffff) |
                     (vpn[1] << 9) | vpn[0];
                 else if (level === 1) finalPpn = (ppn & ~0x1ff) | vpn[0];
                 offset = va.lo & 4095;
