@@ -46,10 +46,92 @@
         this.onOutput = options.onOutput || null;
         this.uartBase = options.uartBase === undefined ? 0x10000000 : options.uartBase;
         this._memory = options.memory || null;
+        this.privilege = options.privilege === undefined ? 3 : options.privilege;
+        this.csrs = {};
+        this.trapCount = 0;
+        this.lastTrap = null;
+        this._setCSR(0x300, W.create(0, 0));
+        this._setCSR(0x305, W.create(0, 0));
+        this._setCSR(0x341, W.create(0, 0));
+        this._setCSR(0x342, W.create(0, 0));
+        this._setCSR(0x343, W.create(0, 0));
+        this._setCSR(0x302, W.create(0, 0));
+        this._setCSR(0x303, W.create(0, 0));
+        this._setCSR(0x304, W.create(0, 0));
+        this._setCSR(0x344, W.create(0, 0));
+        this._setCSR(0x105, W.create(0, 0));
+        this._setCSR(0x141, W.create(0, 0));
+        this._setCSR(0x142, W.create(0, 0));
+        this._setCSR(0x143, W.create(0, 0));
+        this._setCSR(0x104, W.create(0, 0));
+        this._setCSR(0x144, W.create(0, 0));
         var i;
         for (i = 0; i < 32; i++) this.regs[i] = W.create(0, 0);
     }
 
+    RV64VM.prototype._setCSR = function (number, value) {
+        this.csrs[number] = W.create(value.hi, value.lo);
+    };
+    RV64VM.prototype.readCSR = function (number) {
+        if (number === 0x100) return W.bitAnd(this.csrs[0x300] || W.create(0, 0), W.fromUnsigned32(0x000de122));
+        if (number === 0x104) return W.bitAnd(this.csrs[0x304] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
+        if (number === 0x144) return W.bitAnd(this.csrs[0x344] || W.create(0, 0), this.csrs[0x303] || W.create(0, 0));
+        return this.csrs[number] || W.create(0, 0);
+    };
+    RV64VM.prototype.writeCSR = function (number, value) {
+        if (number === 0x100) {
+            var status = this.csrs[0x300] || W.create(0, 0);
+            this._setCSR(0x300, W.bitOr(
+                W.bitAnd(status, W.fromUnsigned32(~0x000de122)),
+                W.bitAnd(value, W.fromUnsigned32(0x000de122))));
+            return;
+        }
+        if (number === 0x104 || number === 0x144) {
+            var mask = this.csrs[0x303] || W.create(0, 0);
+            var target = number === 0x104 ? 0x304 : 0x344;
+            var current = this.csrs[target] || W.create(0, 0);
+            this._setCSR(target, W.bitOr(
+                W.bitAnd(current, W.fromUnsigned32(~mask.lo)),
+                W.bitAnd(value, mask)));
+            return;
+        }
+        if (number === 0x301 || (number >= 0xc00 && number <= 0xcff)) {
+            throw new Error("Write to read-only CSR 0x" + number.toString(16));
+        }
+        if (number === 0x300) value = W.create(0, value.lo & 0x800de762);
+        this._setCSR(number, value);
+    };
+    RV64VM.prototype._enterTrap = function (cause, value, faultPC) {
+        var delegated = false, delegation, status, target, previous = this.privilege;
+        if (previous !== 3 && cause < 32) {
+            delegation = this.csrs[0x302] || W.create(0, 0);
+            delegated = ((delegation.lo >>> cause) & 1) !== 0;
+        }
+        if (delegated) {
+            this._setCSR(0x141, faultPC);
+            this._setCSR(0x142, W.fromUnsigned32(cause));
+            this._setCSR(0x143, value || W.create(0, 0));
+            status = this.csrs[0x300] || W.create(0, 0);
+            status = W.create(0, (status.lo & ~0x122) |
+                ((status.lo & 2) ? 0x20 : 0) | (previous === 1 ? 0x100 : 0));
+            this._setCSR(0x300, status);
+            target = this.csrs[0x105] || W.create(0, 0);
+            this.privilege = 1;
+        } else {
+            this._setCSR(0x341, faultPC);
+            this._setCSR(0x342, W.fromUnsigned32(cause));
+            this._setCSR(0x343, value || W.create(0, 0));
+            status = this.csrs[0x300] || W.create(0, 0);
+            status = W.create(0, (status.lo & ~0x1888) |
+                ((status.lo & 8) ? 0x80 : 0) | (previous << 11));
+            this._setCSR(0x300, status);
+            target = this.csrs[0x305] || W.create(0, 0);
+            this.privilege = 3;
+        }
+        this.pc = W.bitAnd(target, W.create(-1, -4));
+        this.lastTrap = { cause: cause, value: value || W.create(0, 0), delegated: delegated, from: previous, to: this.privilege };
+        this.trapCount++;
+    };
     RV64VM.prototype._address = function (address, width) {
         var high = address.hi | 0;
         var low = address.lo >>> 0;
@@ -139,7 +221,7 @@
         var rs2 = (ins >>> 20) & 31, f7 = ins >>> 25;
         var a = this.regs[rs1], b = this.regs[rs2];
         var next = W.add(pc, W.create(0, 4));
-        var value, address, take, shamt;
+        var value, address, take, shamt, status;
         switch (opcode) {
         case 0x37: value = immU(ins); break; // LUI
         case 0x17: value = W.add(pc, immU(ins)); break; // AUIPC
@@ -232,8 +314,59 @@
             value = null;
             break;
         case 0x73:
-            if (ins === 0x00100073) { this.halted = true; value = null; }
-            else throw new Error("RV64 privileged/CSR instruction not implemented yet");
+            if (f3 === 0) {
+                if (ins === 0x00000073) {
+                    this._enterTrap(this.privilege === 3 ? 11 : (this.privilege === 1 ? 9 : 8), W.create(0, 0), pc);
+                    value = null;
+                } else if (ins === 0x30200073) {
+                    if (this.privilege !== 3) throw new Error("MRET requires M-mode");
+                    status = this.csrs[0x300] || W.create(0, 0);
+                    var mpp = (status.lo >>> 11) & 3;
+                    if (mpp !== 0 && mpp !== 1 && mpp !== 3) mpp = 0;
+                    status = W.create(0, ((status.lo & ~0x1888) |
+                        ((status.lo & 0x80) ? 8 : 0) | 0x80) & ~(3 << 11));
+                    this._setCSR(0x300, status);
+                    this.privilege = mpp;
+                    next = this.csrs[0x341] || W.create(0, 0);
+                    value = null;
+                } else if (ins === 0x10200073) {
+                    if (this.privilege < 1) throw new Error("SRET requires S-mode or M-mode");
+                    status = this.csrs[0x300] || W.create(0, 0);
+                    var spp = (status.lo >>> 8) & 1;
+                    status = W.create(0, ((status.lo & ~0x122) |
+                        ((status.lo & 0x20) ? 2 : 0) | 0x20) & ~(1 << 8));
+                    this._setCSR(0x300, status);
+                    this.privilege = spp ? 1 : 0;
+                    next = this.csrs[0x141] || W.create(0, 0);
+                    value = null;
+                } else if (ins === 0x00100073) { this.halted = true; value = null; }
+                else throw new Error("Unsupported privileged instruction 0x" + ins.toString(16));
+            } else {
+                var csrNumber = ins >>> 20;
+                var csrPrivilege = (csrNumber >>> 8) & 3;
+                var csrOld, csrSource, csrWrite = false;
+                if (this.privilege < csrPrivilege) throw new Error("CSR privilege violation 0x" + csrNumber.toString(16));
+                if ((csrNumber >>> 10) === 3 && f3 !== 2 && f3 !== 3 && f3 !== 6 && f3 !== 7) {
+                    throw new Error("Write to read-only CSR 0x" + csrNumber.toString(16));
+                }
+                csrOld = this.readCSR(csrNumber);
+                if (f3 === 1 || f3 === 5) {
+                    csrSource = f3 === 5 ? W.fromUnsigned32(rs1) : a;
+                    csrWrite = true;
+                } else if (f3 === 2 || f3 === 6) {
+                    csrSource = f3 === 6 ? W.fromUnsigned32(rs1) : a;
+                    csrWrite = !W.isZero(csrSource);
+                } else if (f3 === 3 || f3 === 7) {
+                    csrSource = f3 === 7 ? W.fromUnsigned32(rs1) : a;
+                    csrWrite = !W.isZero(csrSource);
+                } else throw new Error("Illegal CSR funct3");
+                if (csrWrite) {
+                    if (f3 === 1 || f3 === 5) this.writeCSR(csrNumber, csrSource);
+                    else if (f3 === 2 || f3 === 6) this.writeCSR(csrNumber, W.bitOr(csrOld, csrSource));
+                    else this.writeCSR(csrNumber, W.bitAnd(csrOld, W.not(csrSource)));
+                }
+                value = csrOld;
+            }
             break;
         default: throw new Error("Unsupported RV64 opcode 0x" + opcode.toString(16));
         }
