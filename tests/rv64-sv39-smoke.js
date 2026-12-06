@@ -44,6 +44,23 @@ assertThrows(function () {
     vm.translateSv39(W.create(0x80, 0), "fetch");
 }, 12, "non-canonical virtual address");
 
+
+/* Level-1 2 MiB superpage maps VPN[0] into the low PPN bits. */
+vm.store64(W.fromUnsigned32(0x3008), W.fromUnsigned32((0x200 << 10) | 0x17));
+var superpage2m = vm.translateSv39(W.fromUnsigned32(0x00201345), "load");
+assertEqual(W.toHex(superpage2m), "0x0000000000201345", "2 MiB superpage translation");
+
+/* Level-2 1 GiB superpage maps VPN[1:0] into the low PPN bits. */
+vm.store64(W.fromUnsigned32(0x2008), W.fromUnsigned32((0x40000 << 10) | 0x1f));
+var superpage1g = vm.translateSv39(W.fromUnsigned32(0x0000000040201345), "load");
+assertEqual(W.toHex(superpage1g), "0x0000000040201345", "1 GiB superpage translation");
+
+/* A misaligned superpage PPN must fault rather than silently alias. */
+vm.store64(W.fromUnsigned32(0x2008), W.fromUnsigned32((0x40001 << 10) | 0x1f));
+assertThrows(function () {
+    vm.translateSv39(W.fromUnsigned32(0x0000000040201345), "load");
+}, 13, "misaligned 1 GiB superpage");
+
 /* Bare mode bypasses translation. */
 vm.writeCSR(0x180, W.create(0, 0));
 assertEqual(W.toHex(vm.translateSv39(W.fromUnsigned32(0x12345000), "load")),
