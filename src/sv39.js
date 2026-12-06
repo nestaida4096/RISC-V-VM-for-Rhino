@@ -129,6 +129,14 @@
             tlb.push(entry);
         }
         function translate(va, access) {
+            var trace = {
+                virtualAddress: W.create(va.hi, va.lo),
+                access: access,
+                privilege: vm.privilege,
+                steps: [],
+                outcome: "walking"
+            };
+            vm.lastSv39Walk = trace;
             var satp = vm.readCSR(0x180);
             var mode = (satp.hi >>> 28) & 15;
             var effectivePrivilege = vm.privilege;
@@ -144,17 +152,52 @@
             var rootPpn, tablePpn, level, pteAddress, pte, flags, ppn;
             var valid, readable, executable, globalMapping = false;
             var lowerMask, entry, shift, finalBase, offset;
-            if (mode === 0) return va;
-            if (mode !== 8) pageFault(access, va, "unsupported SATP mode " + mode);
+            trace.satp = W.create(satp.hi, satp.lo);
+            trace.mode = mode;
+            trace.asid = asid;
+            trace.effectivePrivilege = effectivePrivilege;
+            if (mode === 0) {
+                trace.outcome = "bare";
+                trace.physicalAddress = W.create(va.hi, va.lo);
+                return va;
+            }
+            if (mode !== 8) {
+                trace.outcome = "unsupported-mode";
+                pageFault(access, va, "unsupported SATP mode " + mode);
+            }
             if (access !== "fetch" && vm.privilege === 3 && mprv) effectivePrivilege = mpp;
-            if (effectivePrivilege === 3) return va;
-            if (!canonical(va)) pageFault(access, va, "non-canonical virtual address");
+            trace.effectivePrivilege = effectivePrivilege;
+            if (effectivePrivilege === 3) {
+                trace.outcome = "machine-bypass";
+                trace.physicalAddress = W.create(va.hi, va.lo);
+                return va;
+            }
+            if (!canonical(va)) {
+                trace.outcome = "non-canonical";
+                pageFault(access, va, "non-canonical virtual address");
+            }
 
             entry = findEntry(va, asid);
             if (entry) {
                 stats.hits++;
-                return resolveEntry(entry, va, access, effectivePrivilege, status);
+                trace.tlb = "hit";
+                trace.leafLevel = entry.level;
+                trace.pteAddress = W.create(entry.pteAddress.hi, entry.pteAddress.lo);
+                trace.pte = W.create(entry.pte.hi, entry.pte.lo);
+                trace.flags = entry.flags;
+                try {
+                    var cachedPhysical = resolveEntry(entry, va, access, effectivePrivilege, status);
+                    trace.outcome = "tlb-hit";
+                    trace.physicalAddress = W.create(cachedPhysical.hi, cachedPhysical.lo);
+                    return cachedPhysical;
+                } catch (cachedError) {
+                    trace.outcome = "tlb-fault";
+                    trace.error = String(cachedError.message || cachedError);
+                    throw cachedError;
+                }
             }
+            trace.tlb = "miss";
+            trace.rootPpn = W.create(satp.hi & 0x00000fff, satp.lo);
             stats.misses++;
             rootPpn = W.create(satp.hi & 0x00000fff, satp.lo);
             tablePpn = rootPpn;
@@ -164,16 +207,31 @@
                         W.fromUnsigned32(vpn[level] * 8));
                     pte = physicalLoad64.call(vm, pteAddress);
                 } catch (walkError) {
+                    trace.failedLevel = level;
+                    trace.failedPteAddress = W.create(pteAddress.hi, pteAddress.lo);
+                    trace.outcome = "page-table-read-fault";
+                    trace.error = String(walkError.message || walkError);
                     accessFault(access, va, "page-table read failed: " + walkError.message);
                 }
+                trace.steps.push({
+                    level: level,
+                    tablePpn: W.create(tablePpn.hi, tablePpn.lo),
+                    pteAddress: W.create(pteAddress.hi, pteAddress.lo),
+                    pte: W.create(pte.hi, pte.lo),
+                    flags: pte.lo & 255
+                });
                 flags = pte.lo & 255;
                 valid = (flags & 1) !== 0;
                 readable = (flags & 2) !== 0;
                 executable = (flags & 8) !== 0;
-                if (!valid || ((flags & 4) && !readable)) pageFault(access, va,
-                    "invalid PTE at level " + level + " address=0x" + W.toHex(pteAddress) +
-                    " value=0x" + W.toHex(pte) + " vpn=" + vpn[level] +
-                    " flags=0x" + flags.toString(16));
+                if (!valid || ((flags & 4) && !readable)) {
+                    trace.failedLevel = level;
+                    trace.outcome = "invalid-pte";
+                    pageFault(access, va,
+                        "invalid PTE at level " + level + " address=0x" + W.toHex(pteAddress) +
+                        " value=0x" + W.toHex(pte) + " vpn=" + vpn[level] +
+                        " flags=0x" + flags.toString(16));
+                }
                 if (!readable && !executable) {
                     if (level === 0) pageFault(access, va, "non-leaf PTE at level zero");
                     if ((pte.hi & 0xffc00000) !== 0) {
@@ -201,11 +259,26 @@
                     pte: W.create(pte.hi, pte.lo),
                     pteAddress: pteAddress
                 };
-                checkPermission(entry, access, effectivePrivilege, status, va);
-                updateAccessDirty(entry, access, va);
-                addEntry(entry);
-                return resolveEntry(entry, va, access, effectivePrivilege, status);
+                trace.leafLevel = level;
+                trace.leafPpn = W.create(ppn.hi, ppn.lo);
+                trace.flags = flags;
+                trace.pteAddress = W.create(pteAddress.hi, pteAddress.lo);
+                trace.pte = W.create(pte.hi, pte.lo);
+                try {
+                    checkPermission(entry, access, effectivePrivilege, status, va);
+                    updateAccessDirty(entry, access, va);
+                    addEntry(entry);
+                    var physical = resolveEntry(entry, va, access, effectivePrivilege, status);
+                    trace.outcome = "translated";
+                    trace.physicalAddress = W.create(physical.hi, physical.lo);
+                    return physical;
+                } catch (leafError) {
+                    trace.outcome = "leaf-fault";
+                    trace.error = String(leafError.message || leafError);
+                    throw leafError;
+                }
             }
+            trace.outcome = "no-leaf";
             pageFault(access, va, "page-table walk found no leaf PTE");
         }
 
