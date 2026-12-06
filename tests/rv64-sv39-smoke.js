@@ -65,6 +65,14 @@ assertThrows(function () {
     vm.translateSv39(W.fromUnsigned32(0x0000000040201345), "load");
 }, 13, "misaligned 1 GiB superpage");
 
+/* Unsupported SATP.MODE writes are WARL and must leave the current mode unchanged.
+ * Linux probes higher translation modes (for example Sv57) before falling back to Sv39.
+ */
+var sv39Satp = vm.readCSR(0x180);
+vm.writeCSR(0x180, W.create(0xa0000000, 0x00080e05)); // Sv57 candidate
+assertEqual(W.toHex(vm.readCSR(0x180)), W.toHex(sv39Satp),
+    "unsupported Sv57 SATP mode write is ignored");
+
 /* Bare mode bypasses translation. */
 vm.writeCSR(0x180, W.create(0, 0));
 assertEqual(W.toHex(vm.translateSv39(W.fromUnsigned32(0x12345000), "load")),
