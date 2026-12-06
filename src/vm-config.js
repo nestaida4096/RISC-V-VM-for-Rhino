@@ -7,15 +7,8 @@
 (function (root) {
     "use strict";
 
-    var ARCHITECTURES = {
-        rv32: true,
-        riscv64: true
-    };
-
-    var STORAGE_TYPES = {
-        disk: true,
-        cdrom: true
-    };
+    var ARCHITECTURES = { rv32: true, riscv64: true };
+    var STORAGE_TYPES = { disk: true, cdrom: true };
 
     function clone(value) {
         var result, key, i;
@@ -38,6 +31,14 @@
         throw new Error("VM configuration: " + message);
     }
 
+    function requireObject(value, name) {
+        if (!value || typeof value !== "object" ||
+                Object.prototype.toString.call(value) === "[object Array]") {
+            fail(name + " must be an object");
+        }
+        return value;
+    }
+
     function positiveInteger(value, name, min, max) {
         if (typeof value !== "number" || value !== Math.floor(value) ||
                 value < min || value > max) {
@@ -47,16 +48,14 @@
     }
 
     function normalize(input) {
-        var source = clone(input || {});
+        var source = input === undefined || input === null ? {} : clone(input);
         var cpu, memory, firmware, storage, display, audio, network;
-        var i, item, seenBootable = false;
+        var i, item, seenBootable = false, seenBootOrder = {};
 
-        if (typeof source !== "object" || Object.prototype.toString.call(source) === "[object Array]") {
-            fail("root must be an object");
-        }
+        requireObject(source, "root");
 
         source.name = source.name === undefined ? "New virtual machine" : String(source.name);
-        if (!source.name.replace(/^\s+|\s+$/g, "")) fail("name must not be empty");
+        if (!source.name.replace(/^\\s+|\\s+$/g, "")) fail("name must not be empty");
 
         source.architecture = source.architecture || "rv32";
         if (!ARCHITECTURES[source.architecture]) {
@@ -66,12 +65,10 @@
         source.machine = source.machine || "virt";
         if (source.machine !== "virt") fail("only the virt machine profile is currently defined");
 
-        cpu = source.cpu || {};
+        cpu = source.cpu === undefined ? {} : requireObject(source.cpu, "cpu");
         cpu.model = cpu.model || (source.architecture === "rv32" ? "generic-rv32" : "generic-rv64");
         cpu.cores = cpu.cores === undefined ? 1 : positiveInteger(cpu.cores, "cpu.cores", 1, 256);
-        cpu.extensions = cpu.extensions || (source.architecture === "rv32" ?
-            ["i", "m", "a", "zicsr", "zifencei"] :
-            ["i", "m", "a", "zicsr", "zifencei"]);
+        cpu.extensions = cpu.extensions || ["i", "m", "a", "zicsr", "zifencei"];
         if (Object.prototype.toString.call(cpu.extensions) !== "[object Array]") {
             fail("cpu.extensions must be an array");
         }
@@ -83,12 +80,12 @@
         }
         source.cpu = cpu;
 
-        memory = source.memory || {};
+        memory = source.memory === undefined ? {} : requireObject(source.memory, "memory");
         memory.sizeMiB = memory.sizeMiB === undefined ? 128 :
             positiveInteger(memory.sizeMiB, "memory.sizeMiB", 16, 1048576);
         source.memory = memory;
 
-        firmware = source.firmware || {};
+        firmware = source.firmware === undefined ? {} : requireObject(source.firmware, "firmware");
         firmware.mode = firmware.mode || "opensbi";
         if (firmware.mode !== "opensbi" && firmware.mode !== "uefi") {
             fail("firmware.mode must be opensbi or uefi");
@@ -96,17 +93,23 @@
         if (firmware.mode === "uefi") {
             firmware.code = firmware.code || "";
             firmware.variables = firmware.variables || "";
-            if (!firmware.code) fail("UEFI firmware.code is required");
+            if (typeof firmware.code !== "string" || !firmware.code) {
+                fail("UEFI firmware.code is required and must be a path string");
+            }
+            if (typeof firmware.variables !== "string") {
+                fail("UEFI firmware.variables must be a path string");
+            }
         }
         source.firmware = firmware;
 
-        storage = source.storage || [];
+        storage = source.storage === undefined ? [] : source.storage;
         if (Object.prototype.toString.call(storage) !== "[object Array]") {
             fail("storage must be an array");
         }
+        storage = clone(storage);
         for (i = 0; i < storage.length; i++) {
-            item = storage[i];
-            if (!item || !STORAGE_TYPES[item.type]) {
+            item = requireObject(storage[i], "storage[" + i + "]");
+            if (!STORAGE_TYPES[item.type]) {
                 fail("storage[" + i + "].type must be disk or cdrom");
             }
             if (typeof item.path !== "string" || !item.path) {
@@ -120,7 +123,7 @@
         }
         source.storage = storage;
 
-        display = source.display || {};
+        display = source.display === undefined ? {} : requireObject(source.display, "display");
         display.adapter = display.adapter || "none";
         if (display.adapter !== "none" && display.adapter !== "virtio-gpu") {
             fail("display.adapter must be none or virtio-gpu");
@@ -131,7 +134,7 @@
             positiveInteger(display.height, "display.height", 200, 16384);
         source.display = display;
 
-        audio = source.audio || {};
+        audio = source.audio === undefined ? {} : requireObject(source.audio, "audio");
         audio.adapter = audio.adapter || "none";
         if (audio.adapter !== "none" && audio.adapter !== "virtio-snd") {
             fail("audio.adapter must be none or virtio-snd");
@@ -139,7 +142,7 @@
         audio.enabled = audio.enabled === undefined ? audio.adapter !== "none" : !!audio.enabled;
         source.audio = audio;
 
-        network = source.network || {};
+        network = source.network === undefined ? {} : requireObject(source.network, "network");
         network.adapter = network.adapter || "none";
         if (network.adapter !== "none" && network.adapter !== "virtio-net") {
             fail("network.adapter must be none or virtio-net");
@@ -150,17 +153,20 @@
         if (Object.prototype.toString.call(source.bootOrder) !== "[object Array]") {
             fail("bootOrder must be an array");
         }
+        source.bootOrder = source.bootOrder.slice(0);
         for (i = 0; i < source.bootOrder.length; i++) {
             if (source.bootOrder[i] !== "cdrom" && source.bootOrder[i] !== "disk" &&
                     source.bootOrder[i] !== "network") {
                 fail("bootOrder entries must be cdrom, disk, or network");
             }
+            if (seenBootOrder[source.bootOrder[i]]) {
+                fail("bootOrder entries must not contain duplicates");
+            }
+            seenBootOrder[source.bootOrder[i]] = true;
         }
 
         return source;
     }
 
-    root.RVVMConfig = {
-        normalize: normalize
-    };
+    root.RVVMConfig = { normalize: normalize };
 }(this));
