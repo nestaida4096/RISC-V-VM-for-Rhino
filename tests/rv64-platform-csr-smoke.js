@@ -33,6 +33,13 @@ vm.writeCSR(0x306, W.create(-1, -1));
 eq(vm.readCSR(0x306).hi, 0, "mcounteren upper bits remain zero");
 eq(vm.readCSR(0x306).lo, 0, "mcounteren stays zero without implemented counters");
 
+/* menvcfg is present, but no optional environment features are enabled. */
+eq(vm.readCSR(0x30a).hi, 0, "menvcfg high reads zero");
+eq(vm.readCSR(0x30a).lo, 0, "menvcfg reads zero without optional features");
+vm.writeCSR(0x30a, W.create(-1, -1));
+eq(vm.readCSR(0x30a).hi, 0, "menvcfg high remains zero");
+eq(vm.readCSR(0x30a).lo, 0, "menvcfg writes ignored without optional features");
+
 /* mcountinhibit behaves as zero when no cycle/instret/HPM counters exist. */
 eq(vm.readCSR(0x320).hi, 0, "mcountinhibit high reads zero");
 eq(vm.readCSR(0x320).lo, 0, "mcountinhibit reads zero without implemented counters");
@@ -121,4 +128,4 @@ vm.regs[1] = W.fromUnsigned32(0);
 vm.step();
 eq(vm.readCSR(0x342).lo, 2, "guest write to MISA traps illegal instruction");
 
-print("PASS: RV64 platform identity, mcounteren/mcountinhibit, PMP, HPM, empty trigger module, read-only CSR behavior, and SXL/UXL status fields");
+print("PASS: RV64 platform identity, mcounteren/menvcfg/mcountinhibit, PMP, HPM, empty trigger module, read-only CSR behavior, and SXL/UXL status fields");
