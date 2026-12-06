@@ -15,6 +15,10 @@ function create(options){
   vm.setInterrupt(7,W.compareUnsigned(mtime,mtimecmp)>=0);
  }
  function read(off,width){
+  if(width===8){
+   if(off===0xbff8)return W.create(mtime.hi,mtime.lo);
+   if(off===0x4000+hartId*8)return W.create(mtimecmp.hi,mtimecmp.lo);
+  }
   if(width===4){
    if(off===hartId*4)return msip;
    if(off===0xbff8)return mtime.lo;
@@ -25,6 +29,11 @@ function create(options){
   return 0;
  }
  function write(off,width,value){
+  if(width===8){
+   if(off===0x4000+hartId*8)mtimecmp=W.create(value.hi,value.lo);
+   else if(off===0xbff8)mtime=W.create(value.hi,value.lo);
+   update();return;
+  }
   if(width!==4)return;
   if(off===hartId*4)msip=value&1;
   else if(off===0x4000+hartId*8)mtimecmp=W.create(mtimecmp.hi,value|0);
