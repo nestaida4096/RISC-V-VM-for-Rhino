@@ -148,7 +148,7 @@
         b.property("ranges", []);
         b.begin(clintName); b.string("compatible", "sifive,clint0");
         b.reg("reg", clintBase, clintSize);
-        var hartCell = []; be32(hartCell, hartId);
+        var hartCell = []; be32(hartCell, 2);
         b.property("interrupts-extended", hartCell.concat([0, 3], hartCell, [0, 7]));
         b.end();
         b.begin(plicName); b.string("compatible", "sifive,plic-1.0.0");
