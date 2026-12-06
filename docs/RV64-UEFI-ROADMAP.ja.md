@@ -92,6 +92,6 @@ VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStag
 ## 現在の実装状況
 
 - 共通VM設定モデル src/vm-config.js を追加し、入力型、CPU／メモリ／ファームウェア／ストレージ／表示／音声／ネットワーク／起動順序を正規化・検証する。
-- 設定モデルのsmoke test tests/vm-config-smoke.js を追加。GraalJSホストランナーで実行し、設定の複製・既定値・不正値拒否を確認する。
+- 設定モデルのsmoke test tests/vm-config-smoke.js を追加。従来版はGraalJSホストランナーで成功済み。今回拡張した入力型・重複起動順序などの追加ケースは、更新後の実行確認が未完了。
 - Stage 1は部分実装。RV32既存エンジンとの接続アダプターと既存RV32回帰テストの一括確認は未完了。
 - Stage 2～4は未実装。RV64 CPU、Sv39、ELF64、VirtIO Block、ISO解析、OpenSBIロード、EDK2起動、UEFI変数ストアは存在せず、Stage 1～4の完了を意味しない。
