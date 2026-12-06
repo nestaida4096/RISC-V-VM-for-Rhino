@@ -64,4 +64,15 @@ assertEqual(sv.regs[5].lo, 8, "delegated U-mode ECALL cause");
 assertEqual(sv.regs[6].lo, 0x1004, "SRET return PC");
 assertEqual(sv.privilege, 0, "SRET restores U-mode from SPP");
 assertEqual(sv.lastTrap.delegated, true, "medeleg routing");
-print("PASS: RV64 CSR register/immediate operations, M/S trap delegation, MRET, and SRET");
+
+/* A misaligned LD must enter the load-address-misaligned exception handler. */
+var fault = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+fault.writeCSR(0x305, W.fromUnsigned32(0x1300));
+fault.store32(W.fromUnsigned32(0x1000), 0x00103083); // ld x1,1(x0)
+fault.store32(W.fromUnsigned32(0x1300), csr(0x342, 0, 2, 2));
+fault.store32(W.fromUnsigned32(0x1304), 0x00100073);
+fault.pc = W.fromUnsigned32(0x1000);
+fault.run(16);
+assertEqual(fault.regs[2].lo, 4, "load address misaligned cause");
+assertEqual(W.toHex(fault.readCSR(0x343)), "0x0000000000000001", "load fault address mtval");
+print("PASS: RV64 CSR operations, ECALL delegation, MRET/SRET, and synchronous exception traps");
