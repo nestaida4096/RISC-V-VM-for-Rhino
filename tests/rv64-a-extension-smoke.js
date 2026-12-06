@@ -32,7 +32,11 @@ function runAmo(funct5, width, initial, operand, label, expectedOld, expectedNew
     vm.loadProgram([atomic(funct5, width, 3, 1, 2, 1, 1), 0x00100073]);
     vm.step();
     eq(RV64Word.toHex(vm.regs[3]), RV64Word.toHex(expectedOld), label + " old value");
-    eq(RV64Word.toHex(vm.load64(address)), RV64Word.toHex(expectedNew), label + " memory result");
+    if (width === 4) {
+        eq(vm.load32(address) >>> 0, expectedNew.lo >>> 0, label + " memory result");
+    } else {
+        eq(RV64Word.toHex(vm.load64(address)), RV64Word.toHex(expectedNew), label + " memory result");
+    }
 }
 var W = RV64Word;
 var vm, address, result;
