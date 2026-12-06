@@ -110,6 +110,22 @@ function csrSnapshot() {
     }
     return values;
 }
+var pendingInterruptEvents = [];
+var originalPendingInterrupt = vm._pendingInterrupt;
+vm._pendingInterrupt = function () {
+    var watched = inTraceWindow(this.pc);
+    var result = originalPendingInterrupt.call(this);
+    if (watched) pendingInterruptEvents.push({
+        pc: W.toHex(this.pc),
+        privilege: this.privilege,
+        mstatus: W.toHex(this.csrs[0x300] || W.create(0, 0)),
+        mie: W.toHex(this.csrs[0x304] || W.create(0, 0)),
+        mip: W.toHex(this.csrs[0x344] || W.create(0, 0)),
+        mideleg: W.toHex(this.csrs[0x303] || W.create(0, 0)),
+        selectedCause: result
+    });
+    return result;
+};
 var originalFetch16 = vm._loadVirtual16;
 vm._loadVirtual16 = function (address) {
     var watched = inTraceWindow(address);
@@ -311,6 +327,10 @@ for (var hi = 0; hi < pcWindowHistory.length; hi++) {
         " nextPC=" + history.nextPC + " traps=" + history.trapCountAfter);
     print("    x0..x31=" + history.registers.join(","));
     print("    CSRs=" + JSON.stringify(history.csrs));
+}
+print("Target pending-interrupt checks=" + pendingInterruptEvents.length);
+for (var pi = 0; pi < pendingInterruptEvents.length; pi++) {
+    print("  " + JSON.stringify(pendingInterruptEvents[pi]));
 }
 print("Target fetch events=" + fetchEvents.length);
 for (var fi = 0; fi < fetchEvents.length; fi++) print("  " + JSON.stringify(fetchEvents[fi]));
