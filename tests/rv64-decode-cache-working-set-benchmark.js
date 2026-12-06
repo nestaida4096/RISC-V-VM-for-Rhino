@@ -42,7 +42,7 @@ function buildProgram(instructionCount) {
         var destination = 1 + ((i >>> 12) & 1);
         program.push(encI(0x13, destination, 0, 3, immediate));
     }
-    var loopBytes = (instructionCount + 1) * 4;
+    var loopBytes = instructionCount * 4;
     program.push(encJ(0x6f, 0, -loopBytes));
     return program;
 }
@@ -68,6 +68,10 @@ function runCase(program, loopSteps, cacheEnabled) {
     var hits = vm._decodeCacheHits - hitsBefore;
     var misses = vm._decodeCacheMisses - missesBefore;
     var total = hits + misses;
+    if (cacheEnabled && total !== measuredSteps) {
+        throw new Error("Decode accounting mismatch: expected " + measuredSteps +
+            " instructions, observed " + total);
+    }
     return {
         vm: vm,
         elapsedMs: elapsed,
@@ -117,6 +121,10 @@ function runWorkingSet(size) {
         }
 
         assertSameState(uncached, cached, size, round + 1);
+        if (cached.hits + cached.misses !== cached.measuredSteps) {
+            throw new Error("Incomplete decode-cache measurement: workingSet=" +
+                size + " round=" + (round + 1));
+        }
         uncachedTimes.push(uncached.elapsedMs);
         cachedTimes.push(cached.elapsedMs);
 
