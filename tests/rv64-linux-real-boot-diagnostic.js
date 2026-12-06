@@ -103,6 +103,33 @@ var bootInfo = RV64LinuxImage.prepare(machine, kernelBytes, initrdBytes, {
 });
 var boot = RV64OpenSBI.launchLinux(machine, firmwareBytes, bootInfo);
 var vm = machine.vm;
+/*
+ * Track writes in the kernel's upper image/BSS window. The first failing
+ * SATP root observed in the current boot is 0x81725000; this window lets the
+ * diagnostic distinguish an absent page-table write from a bad read path.
+ */
+var pageTableWriteLog = [];
+var watchedWriteStart = W.fromUnsigned32(0x81700000);
+var watchedWriteEnd = W.fromUnsigned32(0x81740000);
+function watchWrite(kind, address, value) {
+    if (W.compareUnsigned(address, watchedWriteStart) >= 0 &&
+        W.compareUnsigned(address, watchedWriteEnd) < 0) {
+        pageTableWriteLog.push({
+            kind: kind,
+            address: W.create(address.hi, address.lo),
+            value: value && typeof value.hi === "number" ?
+                W.create(value.hi, value.lo) : value
+        });
+        if (pageTableWriteLog.length > 512) pageTableWriteLog.shift();
+    }
+}
+["store8", "store16", "store32", "store64"].forEach(function (name) {
+    var original = vm[name];
+    vm[name] = function (address, value) {
+        watchWrite(name, address, value);
+        return original.call(vm, address, value);
+    };
+});
 print("OpenSBI entry=" + wordHex(boot.handoff.pc) +
     " Linux entry=" + wordHex(bootInfo.kernelEntry) +
     " DTB=" + wordHex(bootInfo.dtbAddress) +
@@ -155,6 +182,24 @@ if (fault) {
         " stvec=" + wordHex(vm.csrs[0x105]) +
         " satp=" + wordHex(vm.csrs[0x180]));
     printWalk(fault.trace);
+    var rootTable = W.fromUnsigned32(0x81725000);
+    var nonzeroRootEntries = [];
+    for (var pteIndex = 0; pteIndex < 512; pteIndex++) {
+        var rootPteAddress = W.add(rootTable, W.fromUnsigned32(pteIndex * 8));
+        var rootPte = vm.load64(rootPteAddress);
+        if (!W.isZero(rootPte)) {
+            nonzeroRootEntries.push(pteIndex + ":0x" + W.toHex(rootPte));
+        }
+    }
+    print("Root table nonzero PTEs=" +
+        (nonzeroRootEntries.length ? nonzeroRootEntries.join(",") : "(none)"));
+    print("Watched kernel-window writes=" + pageTableWriteLog.length);
+    for (var writeIndex = 0; writeIndex < pageTableWriteLog.length; writeIndex++) {
+        var write = pageTableWriteLog[writeIndex];
+        print("  " + write.kind + " address=" + wordHex(write.address) +
+            " value=" + (write.value && typeof write.value.hi === "number" ?
+                wordHex(write.value) : "0x" + (write.value >>> 0).toString(16)));
+    }
 } else {
     print("No S-mode memory fault observed within the diagnostic step limit.");
     printWalk(vm.lastSv39Walk);
