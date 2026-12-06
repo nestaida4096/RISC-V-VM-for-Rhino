@@ -38,6 +38,7 @@
         throw new Error("RV64FDT " + label + " must be a 64-bit word pair or unsigned 32-bit number");
     }
     function hex(value) { return W.toHex(value).substring(2); }
+    function cell32(value) { var out = []; be32(out, value); return out; }
     function cells64(value) {
         var v = word(value, "cell value"), out = [];
         be32(out, v.hi); be32(out, v.lo);
@@ -149,13 +150,13 @@
         b.begin(clintName); b.string("compatible", "sifive,clint0");
         b.reg("reg", clintBase, clintSize);
         var hartCell = []; be32(hartCell, 2);
-        b.property("interrupts-extended", hartCell.concat([0, 3], hartCell, [0, 7]));
+        b.property("interrupts-extended", hartCell.concat(cell32(3), hartCell, cell32(7)));
         b.end();
         b.begin(plicName); b.string("compatible", "sifive,plic-1.0.0");
         b.reg("reg", plicBase, plicSize);
         b.u32("#interrupt-cells", 1); b.property("interrupt-controller", []);
         b.u32("riscv,ndev", 31); b.u32("phandle", 3);
-        b.property("interrupts-extended", hartCell.concat([0, 11], hartCell, [0, 9]));
+        b.property("interrupts-extended", hartCell.concat(cell32(11), hartCell, cell32(9)));
         b.end();
         b.begin(uartName); b.string("compatible", "ns16550a");
         b.reg("reg", uartBase, uartSize); b.u32("clock-frequency", 3686400);
