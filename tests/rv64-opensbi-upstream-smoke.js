@@ -28,19 +28,28 @@ function describeTrap(vm, pc) {
         " mepc=" + W.toHex(epc) +
         " mtval=" + W.toHex(value);
 }
-if (typeof Java === "undefined" || typeof Java.type !== "function") {
-    throw new Error("This integration test requires GraalJS Java interop to read dist/opensbi/fw_jump.elf");
+load("dist/opensbi/fw_jump-base64.js");
+if (typeof RV64OpenSBIBase64 !== "string" || RV64OpenSBIBase64.length===0) {
+    throw new Error("OpenSBI base64 image not found: dist/opensbi/fw_jump-base64.js; rebuild with tools/build-opensbi-fw-jump.sh");
 }
-var Files = Java.type("java.nio.file.Files");
-var Paths = Java.type("java.nio.file.Paths");
-var imagePath = Paths.get("dist/opensbi/fw_jump.elf");
-if (!Files.isRegularFile(imagePath)) {
-    throw new Error("OpenSBI ELF not found: dist/opensbi/fw_jump.elf; run tools/build-opensbi-fw-jump.sh first");
+function decodeBase64(input) {
+    var alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var output=[], i, a, b, c, d, n;
+    if ((input.length & 3)!==0) throw new Error("Invalid base64 OpenSBI image length");
+    for(i=0;i<input.length;i+=4) {
+        a=alphabet.indexOf(input.charAt(i));
+        b=alphabet.indexOf(input.charAt(i+1));
+        c=input.charAt(i+2)==="=" ? 0 : alphabet.indexOf(input.charAt(i+2));
+        d=input.charAt(i+3)==="=" ? 0 : alphabet.indexOf(input.charAt(i+3));
+        if(a<0||b<0||c<0||d<0) throw new Error("Invalid base64 OpenSBI image data at offset "+i);
+        n=(a<<18)|(b<<12)|(c<<6)|d;
+        output.push((n>>>16)&255);
+        if(input.charAt(i+2)!=="=") output.push((n>>>8)&255);
+        if(input.charAt(i+3)!=="=") output.push(n&255);
+    }
+    return output;
 }
-var raw = Files.readAllBytes(imagePath);
-var firmwareBytes = new Array(raw.length);
-var bi;
-for (bi = 0; bi < raw.length; bi++) firmwareBytes[bi] = raw[bi] & 255;
+var firmwareBytes=decodeBase64(RV64OpenSBIBase64);
 
 var base = W.fromUnsigned32(0x80000000);
 var ramSize = 128 * 1024 * 1024;
