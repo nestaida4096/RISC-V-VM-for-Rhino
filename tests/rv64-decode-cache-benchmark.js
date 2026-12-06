@@ -21,7 +21,7 @@ function runCase(cacheEnabled) {
         0x00108093, // addi x1,x1,1
         0x00208113, // addi x2,x1,2
         0x002081b3, // add x3,x1,x2
-        0xffdff06f  // jal x0,-12
+        0xff5ff06f  // jal x0,-12
     ]);
 
     var i;
