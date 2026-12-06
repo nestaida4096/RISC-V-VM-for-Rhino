@@ -1,0 +1,95 @@
+# RV64・ISO・UEFI対応 実装計画
+
+この文書は、既存のRV32実装を維持しながら、RV64ゲスト、仮想ストレージ、ISO起動、OpenSBI／UEFIファームウェアへ拡張するための実装順序と受け入れ条件を定義する。
+
+## 設計原則
+
+- 既存のRhino互換ES5コードを壊さない。RV64の64bit演算は、現段階ではBigIntではなく32bitペア表現を基本候補とする。
+- RV32とRV64で共通化するのはVM設定、デバイス契約、ストレージ抽象化、ホストI/O境界とする。CPU・MMU・特権状態はアーキテクチャ別に分離する。
+- ゲストに見えるデバイス構成はDTBと一致させる。デバイスを実装せずDTBだけに掲載してはならない。
+- OpenSBIとEDK2はゲストが実行するファームウェアバイナリとして扱い、JavaScriptでファームウェア本体を再実装しない。
+- ISOファイルをゲストRAMへ丸ごと展開せず、セクタ読み取り可能な仮想CD-ROMとして公開する。
+- Stage完了はコードの存在だけで判定せず、受け入れテストの実行結果で判定する。
+
+## Stage 1：共通VM基盤
+
+### 実装範囲
+- アーキテクチャ識別子（rv32 / riscv64）
+- machine profile
+- CPU・RAM・ファームウェア・ストレージ・表示・音声・ネットワークの共通設定モデル
+- 設定値の正規化と入力検証
+- RV32既存エンジンとの接続アダプターは、既存動作を変えない範囲で段階的に追加する
+
+### 受け入れ条件
+- Rhino ES5で設定モデルのテストが通る
+- 入力オブジェクトを破壊的に変更しない
+- 不正なアーキテクチャ、RAM値、ファームウェア設定、起動順序を拒否する
+- 既存RV32 smoke / harnessが回帰しない
+
+## Stage 2：RV64 CPU・MMU
+
+### 実装範囲
+- 64bit整数レジスタ・PC・アドレスの表現
+- RV64I、M、A、CとZicsr/Zifenceiの必要部分
+- M/S特権状態、例外・割り込み、CSR
+- Sv39（必要になった時点でSv48）
+- RV64 ELF64ローダー、DTBの64bit address/size cells
+- RV64 Linux向けブート引き渡し
+
+### 受け入れ条件
+- 命令単位の参照テスト（境界値、符号拡張、オーバーフロー、除算例外）
+- CSR・trap・privilegeテスト
+- Sv39ページテーブル、superpage、権限違反、A/D bitテスト
+- RV64 Linuxカーネルを既知のファームウェア構成で起動し、シリアルシェルへ到達する
+- RV32既存smoke/harnessを全て再実行する
+
+## Stage 3：仮想ストレージ・ISO
+
+### 実装範囲
+- 共通ブロックデバイス契約（セクタサイズ、容量、read/write、read-only）
+- ホストファイルをバックエンドとする仮想ディスク
+- 読み取り専用CD-ROM
+- VirtIO Blockトランスポートとキュー
+- ISO9660の読み取り
+- El Toritoブートカタログの解析
+- 起動順序とメディア交換状態
+
+### 受け入れ条件
+- 境界外セクタ、短い読み取り、read-only書き込みを安全に処理する
+- ISO9660のPrimary Volume Descriptorとディレクトリを読める
+- El Toritoカタログを検証し、ブートエントリーを列挙できる
+- ゲストLinuxからVirtIO Blockとして認識される
+- ディスク／CD-ROMの読み取りがホストファイルを破壊しない
+
+## Stage 4：OpenSBI・UEFI・起動管理
+
+### ファームウェア構成
+- OpenSBIをRISC-V machine-mode firmwareとしてロードする経路
+- UEFIモードではOpenSBIの上でRISC-V対応EDK2を実行する経路
+- UEFI変数ストアをホスト側永続ストレージへ保存する仕組み
+- 仮想CD-ROM／ディスクをUEFIから列挙可能にする
+- BootOrder / BootNext等の起動選択
+- 直接カーネル起動とUEFIアプリケーション起動を区別する
+
+### 受け入れ条件
+1. OpenSBIがRV64 virt machine上で起動し、S-modeへ制御を渡せる。
+2. EDK2 RISC-Vが起動し、UEFI ShellまたはBoot Managerが表示される。
+3. UEFIから仮想CD-ROMを認識できる。
+4. 対応するRISC-V UEFI ISOからEFIアプリケーションを起動できる。
+5. UEFI変数がVM再起動後も保持される。
+6. 不正なファームウェアイメージ、変数ストア、ISOを安全に拒否する。
+
+### 非目標・互換性上の注意
+- x86レガシーBIOS互換は対象外。RISC-VのOpenSBI起動をBIOS相当モードと呼ぶ場合も、実装UIでは「OpenSBI」と明示する。
+- すべてのRISC-V ISOの起動を保証しない。ISO側のUEFI対応、EFIバイナリのアーキテクチャ、必要デバイスドライバーに依存する。
+- Stage 4の完了は、EDK2の起動表示だけではなく、UEFIからCD-ROMを読んでEFIアプリケーションを起動するところまでを条件とする。
+
+## Stage 5以降
+
+VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStage 4の完了条件に含めない。これらは別のデバイス・ホストI/O層として後続Stageで実装する。
+
+## 現在の実装状況
+
+- 共通VM設定モデル src/vm-config.js を追加。
+- 設定モデルのRhino向けsmoke test tests/vm-config-smoke.js を追加。
+- RV64 CPU、Sv39、VirtIO Block、ISO解析、OpenSBIロード、EDK2起動、UEFI変数ストアは未実装。したがってStage 1～4の完了を意味しない。
