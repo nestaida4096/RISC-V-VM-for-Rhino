@@ -263,6 +263,7 @@
         this._setCSR(0x303, W.create(0, 0));
         this._setCSR(0x304, W.create(0, 0));
         this._setCSR(0x344, W.create(0, 0));
+        this._setCSR(0x340, W.create(0, 0)); // mscratch
         this._setCSR(0x105, W.create(0, 0));
         this._setCSR(0x141, W.create(0, 0));
         this._setCSR(0x142, W.create(0, 0));
@@ -286,7 +287,7 @@
         return number === 0x100 || number === 0x104 || number === 0x105 ||
             number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
             number === 0x300 || number === 0x301 || number === 0x302 || number === 0x303 || number === 0x304 ||
-            number === 0x305 || number === 0x341 || number === 0x342 || number === 0x343 ||
+            number === 0x305 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
             number === 0x344 || number === 0xf11 || number === 0xf12 || number === 0xf13 || number === 0xf14;
     };
     RV64VM.prototype.readCSR = function (number) {
