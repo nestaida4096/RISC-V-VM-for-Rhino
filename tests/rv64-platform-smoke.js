@@ -44,6 +44,13 @@ vm.store8(addr(0x10000000),66);
 eq(tx,"B","UART THR transmits byte");
 eq(vm.output.charAt(vm.output.length-1),"B","UART output uses VM output callback");
 
+/* Guest load/store instructions traverse the MMIO bus, not only host-side APIs. */
+var cpuVm=new RV64VM({ramBase:0x80000000,ramSize:4096});
+var cpuPlatform=RV64Platform.install(cpuVm,{});
+cpuVm.loadProgram([0x100000b7,0x04300113,0x00208023],addr(0x80000000));
+cpuVm.run(3);
+eq(cpuPlatform.uart.getOutput(),"C","guest SB instruction reaches UART THR");
+
 /* DLAB exposes divisor latches without corrupting IER. */
 vm.store8(addr(0x10000003),0x80);
 vm.store8(addr(0x10000000),0x34);
