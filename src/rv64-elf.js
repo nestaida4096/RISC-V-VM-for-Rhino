@@ -37,10 +37,12 @@
             return result;
         }
         function safeIndex(value, label) {
-            if (value.hi !== 0 || (value.lo >>> 0) > 9007199254740991) {
+            var high = value.hi >>> 0;
+            var result = high * 4294967296 + (value.lo >>> 0);
+            if (result > 9007199254740991 || Math.floor(result) !== result) {
                 throw new Error("ELF64 " + label + " exceeds host image indexing range");
             }
-            return value.lo >>> 0;
+            return result;
         }
         function pair(value, label) {
             if (value && typeof value.hi === "number" && typeof value.lo === "number") {
@@ -87,7 +89,7 @@
         ramEnd = addChecked(ramBase, ramSizeWord, "RAM end");
 
         var segments = [], i, p, flags, offset, vaddr, paddr, filesz, memsz;
-        var fileOffset, fileSize, memorySize, loadAddress, endAddress;
+        var fileOffset, fileSize, memorySize, loadAddress, virtualAddress, endAddress;
         for (i = 0; i < phnum; i++) {
             p = phoff + i * phentsize;
             if (u32(p) !== 1) continue; // PT_LOAD
@@ -104,8 +106,9 @@
             fileSize = safeIndex(filesz, "segment file size");
             memorySize = safeIndex(memsz, "segment memory size");
             need(fileOffset, fileSize, "segment data");
-            loadAddress = W.isZero(paddr) ? vaddr : paddr;
-            loadAddress = addChecked(loadAddress, bias, "segment address");
+            virtualAddress = addChecked(vaddr, bias, "virtual segment address");
+            loadAddress = W.isZero(paddr) ? virtualAddress :
+                addChecked(paddr, bias, "physical segment address");
             endAddress = addChecked(loadAddress, memsz, "segment memory range");
             if (W.compareUnsigned(loadAddress, ramBase) < 0 ||
                 W.compareUnsigned(endAddress, ramEnd) > 0) {
@@ -122,6 +125,7 @@
             }
             segments.push({
                 address: loadAddress,
+                virtualAddress: virtualAddress,
                 end: endAddress,
                 fileSize: fileSize,
                 memorySize: memorySize,
@@ -133,8 +137,9 @@
         var entryInExecutableSegment = false;
         for (i = 0; i < segments.length; i++) {
             if ((segments[i].flags & 1) &&
-                W.compareUnsigned(entry, segments[i].address) >= 0 &&
-                W.compareUnsigned(entry, segments[i].end) < 0) {
+                W.compareUnsigned(entry, segments[i].virtualAddress) >= 0 &&
+                W.compareUnsigned(entry, W.add(segments[i].virtualAddress,
+                    W.fromUnsigned32(segments[i].memorySize))) < 0) {
                 entryInExecutableSegment = true;
                 break;
             }
