@@ -4,7 +4,7 @@
 
 ## 設計原則
 
-- 既存のRhino互換ES5コードを壊さない。RV64の64bit演算は、現段階ではBigIntではなく32bitペア表現を基本候補とする。
+- 既存のRhino互換ES5コードを壊さない。RV64の64bit演算はBigIntではなく32bitペア表現（上位32bit・下位32bit）で実装する。
 - RV32とRV64で共通化するのはVM設定、デバイス契約、ストレージ抽象化、ホストI/O境界とする。CPU・MMU・特権状態はアーキテクチャ別に分離する。
 - ゲストに見えるデバイス構成はDTBと一致させる。デバイスを実装せずDTBだけに掲載してはならない。
 - OpenSBIとEDK2はゲストが実行するファームウェアバイナリとして扱い、JavaScriptでファームウェア本体を再実装しない。
@@ -93,5 +93,6 @@ VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStag
 
 - 共通VM設定モデル src/vm-config.js を追加し、入力型、CPU／メモリ／ファームウェア／ストレージ／表示／音声／ネットワーク／起動順序を正規化・検証する。
 - 設定モデルのsmoke test tests/vm-config-smoke.js を追加。従来版はGraalJSホストランナーで成功済み。今回拡張した入力型・重複起動順序などの追加ケースは、更新後の実行確認が未完了。
-- Stage 1は部分実装。src/vm-config-rv32.js にRV32接続アダプターを追加し、実装済み機能だけを受け付け、未実装のCPU／デバイス機能を拒否する。既存RV32 smokeは成功済み。アダプター統合テストは追加済みだが、実行結果待ち。
-- Stage 2～4は未実装。RV64 CPU、Sv39、ELF64、VirtIO Block、ISO解析、OpenSBIロード、EDK2起動、UEFI変数ストアは存在せず、Stage 1～4の完了を意味しない。
+- Stage 1は完了。src/vm-config-rv32.js のRV32接続アダプターは実装済み。2026-12-06に tests/vm-config-smoke.js、tests/rv32-smoke.js、tests/vm-config-rv32-adapter-smoke.js がGraalJSで全てPASS。
+- Stage 2は実装開始。src/rv64-word.js にES5互換の64bitペア演算（加減算、ビット演算、シフト、符号付き／符号なし比較、符号拡張・ゼロ拡張）を追加し、tests/rv64-word-smoke.js を用意した。GraalJSでの実行確認は未完了。RV64 CPU本体、特権機能、Sv39、ELF64、RV64 Linux起動は未実装。
+- Stage 3～4は未実装。VirtIO Block、ISO解析、OpenSBIバイナリロード、EDK2起動、UEFI変数ストアは存在しない。
