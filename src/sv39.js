@@ -67,14 +67,15 @@
             var mxr = (status.lo >>> 19) & 1;
             var sum = (status.lo >>> 18) & 1;
             var allowed = access === "fetch" ? executable :
-                (access === "load" ? (readable || (mxr && executable)) : writable);
+                (access === "load" ? (readable || (mxr && executable)) :
+                    (access === "amo" ? (readable && writable) : writable));
             if (!allowed) pageFault(access, va, "PTE permission denied");
             if (effectivePrivilege === 0 && !user) pageFault(access, va, "U-mode access to supervisor page");
             if (effectivePrivilege === 1 && user &&
                 (access === "fetch" || !sum)) pageFault(access, va, "S-mode access to user page");
         }
         function updateAccessDirty(entry, access, va) {
-            var needed = 0x40 | (access === "store" ? 0x80 : 0);
+            var needed = 0x40 | ((access === "store" || access === "amo") ? 0x80 : 0);
             if ((entry.flags & needed) === needed) return;
             entry.flags |= needed;
             try {
