@@ -1,0 +1,67 @@
+/*
+ * RV64 privileged-mode smoke tests.
+ * Run with the GraalJsRunner from the repository root.
+ */
+load("src/rv64-word.js");
+load("src/rv64.js");
+function assertEqual(actual, expected, label) {
+    if (actual !== expected) throw new Error("FAIL " + label + ": expected " + expected + ", got " + actual);
+}
+function csr(csrNumber, rs1, funct3, rd) {
+    return ((csrNumber & 4095) << 20) | ((rs1 & 31) << 15) |
+        ((funct3 & 7) << 12) | ((rd & 31) << 7) | 0x73;
+}
+var W = RV64Word;
+var vm = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+vm.regs[1] = W.fromUnsigned32(0x1100);
+vm.regs[2] = W.fromUnsigned32(8);
+vm.regs[3] = W.fromUnsigned32(2);
+vm.loadProgram([
+    csr(0x300, 2, 1, 4),  // CSRRW x4,mstatus,x2
+    csr(0x300, 3, 2, 5),  // CSRRS x5,mstatus,x3
+    csr(0x300, 2, 3, 6),  // CSRRC x6,mstatus,x2
+    csr(0x300, 4, 5, 7),  // CSRRWI x7,mstatus,4
+    csr(0x300, 1, 6, 11), // CSRRSI x11,mstatus,1
+    csr(0x300, 1, 7, 12), // CSRRCI x12,mstatus,1
+    csr(0x305, 1, 1, 0),  // CSRRW x0,mtvec,x1
+    0x00000073,            // ECALL from M-mode
+    0x00700513,            // ADDI x10,x0,7
+    0x00100073             // EBREAK test sentinel
+]);
+vm.store32(W.fromUnsigned32(0x1100), csr(0x342, 0, 2, 8)); // read mcause
+vm.store32(W.fromUnsigned32(0x1104), csr(0x341, 0, 2, 9)); // read mepc
+vm.store32(W.fromUnsigned32(0x1108), 0x00448493);          // addi x9,x9,4
+vm.store32(W.fromUnsigned32(0x110c), csr(0x341, 9, 1, 0));// write mepc
+vm.store32(W.fromUnsigned32(0x1110), 0x30200073);         // MRET
+var result = vm.run(64);
+assertEqual(result.halted, true, "MRET returns to post-ECALL instruction");
+assertEqual(vm.privilege, 3, "MRET privilege restoration");
+assertEqual(vm.regs[4].lo, 0, "CSRRW old value");
+assertEqual(vm.regs[5].lo, 8, "CSRRS old value");
+assertEqual(vm.regs[6].lo, 10, "CSRRC old value");
+assertEqual(vm.regs[7].lo, 2, "CSRRWI old value");
+assertEqual(vm.regs[11].lo, 4, "CSRRSI old value");
+assertEqual(vm.regs[12].lo, 5, "CSRRCI old value");
+assertEqual(vm.regs[8].lo, 11, "M-mode ECALL cause");
+assertEqual(vm.regs[9].lo, 0x1020, "M-mode trap return PC");
+assertEqual(vm.regs[10].lo, 7, "execution resumes after ECALL");
+assertEqual(vm.trapCount, 1, "single trap entry");
+
+/* S-mode ECALL delegation and SRET back to U-mode. */
+var sv = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+sv.writeCSR(0x105, W.fromUnsigned32(0x1200));
+sv.writeCSR(0x302, W.fromUnsigned32(1 << 9));
+sv.store32(W.fromUnsigned32(0x1000), 0x00000073);
+sv.store32(W.fromUnsigned32(0x1004), 0x00100073);
+sv.store32(W.fromUnsigned32(0x1200), csr(0x142, 0, 2, 5));
+sv.store32(W.fromUnsigned32(0x1204), csr(0x141, 0, 2, 6));
+sv.store32(W.fromUnsigned32(0x1208), 0x00430313);
+sv.store32(W.fromUnsigned32(0x120c), csr(0x141, 6, 1, 0));
+sv.store32(W.fromUnsigned32(0x1210), 0x10200073);
+sv.pc = W.fromUnsigned32(0x1000);
+sv.run(32);
+assertEqual(sv.regs[5].lo, 9, "delegated S-mode ECALL cause");
+assertEqual(sv.regs[6].lo, 0x1004, "SRET return PC");
+assertEqual(sv.privilege, 0, "SRET restores U-mode from SPP");
+assertEqual(sv.lastTrap.delegated, true, "medeleg routing");
+print("PASS: RV64 CSR register/immediate operations, M/S trap delegation, MRET, and SRET");
