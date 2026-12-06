@@ -91,4 +91,23 @@ fence.step();
 eq(fence.tlbGeneration, generation + 1, "SFENCE.VMA invalidation hook");
 eq(fence.halted, false, "SFENCE.VMA is not treated as illegal");
 
+/* SFENCE.VMA is illegal in U-mode and blocked in S-mode when TVM is set. */
+var userFence = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 0 });
+userFence.writeCSR(0x305, W.fromUnsigned32(0x1100));
+userFence.loadProgram([0x12000073]);
+userFence.step();
+eq(userFence.readCSR(0x342).lo, 2, "U-mode SFENCE.VMA illegal-instruction trap");
+var tvmFence = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+tvmFence.writeCSR(0x300, W.fromUnsigned32(1 << 20));
+tvmFence.writeCSR(0x305, W.fromUnsigned32(0x1100));
+tvmFence.loadProgram([0x12000073]);
+tvmFence.step();
+eq(tvmFence.readCSR(0x342).lo, 2, "S-mode TVM blocks SFENCE.VMA");
+
+/* U-mode instruction fetch from a supervisor-only page must fault. */
+var userSupervisorPage = makeVm(0x4b, 0x17, 0); // RX, supervisor-only
+userSupervisorPage.writeCSR(0x305, W.fromUnsigned32(0x1100));
+userSupervisorPage.step();
+eq(userSupervisorPage.readCSR(0x342).lo, 12, "U-mode supervisor-page instruction fault");
+
 print("PASS: RV64 Sv39 CPU fetch/load/store integration, page-fault traps, MPRV, privilege checks, and SFENCE.VMA");
