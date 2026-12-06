@@ -41,7 +41,7 @@
             return sign ? upper === 0x01ffffff : upper === 0;
         }
         function ptePPN(pte) {
-            return W.create(pte.hi & 0x003fffff,
+            return W.create((pte.hi >>> 10) & 0x00000fff,
                 ((pte.lo >>> 10) | ((pte.hi & 0x3ff) << 22)) | 0);
         }
         function physicalAddress(ppn, offset) {
