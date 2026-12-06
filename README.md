@@ -11,9 +11,10 @@ interactive serial I/O, measured performance, and current verification status,
 see the [Japanese project overview](docs/PROJECT_OVERVIEW.ja.md).
 
 The RV64 / ISO / firmware expansion is tracked in the
-[RV64・UEFI implementation roadmap](docs/RV64-UEFI-ROADMAP.ja.md). The shared configuration model is only a partial Stage 1 foundation. The RV32
-configuration adapter and the Stage 2–4 execution, storage, ISO, and firmware
-backends are not yet implemented.
+[RV64・UEFI implementation roadmap](docs/RV64-UEFI-ROADMAP.ja.md). The shared
+configuration model and its limited RV32 adapter are implemented; Stage 1
+remains partial until the adapter smoke test passes. Stage 2–4 execution,
+storage, ISO, and firmware backends are not yet implemented.
 
 ## Shared VM configuration model
 
@@ -63,6 +64,48 @@ Load these scripts in the listed order from the JavaScript host runtime:
 
 The code uses ES5 syntax and does not require Node.js, Java interop, CommonJS,
 or third-party libraries.
+
+
+## Instantiate the existing RV32 machine from shared configuration
+
+Load the shared configuration model, then the RV32 Linux machine modules in
+the order below, and finally the adapter:
+
+1. `src/vm-config.js`
+2. `src/rv32.js`
+3. `src/rv32-privileged.js`
+4. `src/platform.js`
+5. `src/sv32.js`
+6. `src/fdt.js`
+7. `src/sbi.js`
+8. `src/linux-machine.js`
+9. `src/vm-config-rv32.js`
+
+```javascript
+var machine = RV32VMAdapter.createLinuxMachine({
+    architecture: "rv32",
+    memory: { sizeMiB: 128 },
+    firmware: { mode: "opensbi" }
+}, {
+    clockHz: 10000000,
+    onOutput: function (character) {
+        // Forward guest serial output to the host.
+    }
+});
+```
+
+The adapter maps the configured RAM size to the existing RV32 machine and
+preserves host platform options. It rejects RV64, multiple harts, storage,
+display, audio, and network configurations until those backends exist.
+For compatibility with the current RV32 code, `firmware.mode: "opensbi"`
+selects the existing in-process SBI shim; it does **not** load the OpenSBI
+firmware binary described in Stage 4.
+
+Run the adapter integration smoke test with the configured GraalJS runner:
+
+```powershell
+java -cp ".\\target\\classes;.\\target\\graaljs\\lib\\*" GraalJsRunner tests/vm-config-rv32-adapter-smoke.js
+```
 
 ## Build a matching Linux image
 
