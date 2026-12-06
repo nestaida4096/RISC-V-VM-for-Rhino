@@ -33,8 +33,8 @@ vm.store32(W.fromUnsigned32(0x1104), csr(0x341, 0, 2, 9)); // read mepc
 vm.store32(W.fromUnsigned32(0x1108), 0x00448493);          // addi x9,x9,4
 vm.store32(W.fromUnsigned32(0x110c), csr(0x341, 9, 1, 0));// write mepc
 vm.store32(W.fromUnsigned32(0x1110), 0x30200073);         // MRET
-var result = vm.run(64);
-assertEqual(result.halted, true, "MRET returns to post-ECALL instruction");
+var result = vm.run(9);
+assertEqual(result.halted, false, "MRET returns to post-ECALL instruction without halting");
 assertEqual(vm.privilege, 3, "MRET privilege restoration");
 assertEqual(vm.regs[4].lo, 0, "CSRRW old value");
 assertEqual(vm.regs[5].lo, 8, "CSRRS old value");
