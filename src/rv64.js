@@ -98,7 +98,7 @@
         if (number === 0x301 || (number >= 0xc00 && number <= 0xcff)) {
             throw new Error("Write to read-only CSR 0x" + number.toString(16));
         }
-        if (number === 0x300) value = W.create(0, value.lo & 0x800de762);
+        if (number === 0x300) value = W.create(value.hi & 0x80000000, value.lo & 0x007ff9aa);
         this._setCSR(number, value);
     };
     RV64VM.prototype._enterTrap = function (cause, value, faultPC) {
@@ -317,6 +317,7 @@
             if (f3 === 0) {
                 if (ins === 0x00000073) {
                     this._enterTrap(this.privilege === 3 ? 11 : (this.privilege === 1 ? 9 : 8), W.create(0, 0), pc);
+                    next = this.pc;
                     value = null;
                 } else if (ins === 0x30200073) {
                     if (this.privilege !== 3) throw new Error("MRET requires M-mode");
@@ -368,7 +369,11 @@
                 value = csrOld;
             }
             break;
-        default: throw new Error("Unsupported RV64 opcode 0x" + opcode.toString(16));
+        default:
+            this._enterTrap(2, W.fromUnsigned32(ins), pc);
+            next = this.pc;
+            value = null;
+            break;
         }
         if (value !== null && value !== undefined) this._write(rd, value);
         if ((next.lo & 3) !== 0) throw new Error("RV64 instruction address misaligned: " + W.toHex(next));
