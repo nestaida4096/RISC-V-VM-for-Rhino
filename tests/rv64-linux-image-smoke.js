@@ -114,7 +114,7 @@ throws(function () {
 eq(invalidMachine.vm.load8(kernelAddress), 0x5a,
     "invalid Image leaves RAM unchanged");
 throws(function () {
-    RV64LinuxImage.prepare(invalidMachine, makeImage(0x100, 0), [], {});
+    RV64LinuxImage.prepare(invalidMachine, makeImage(0xff, 0), [], {});
 }, "image_size smaller than file rejected");
 throws(function () {
     RV64LinuxImage.prepare(invalidMachine, makeImage(0x4000000, 0), [], {});
