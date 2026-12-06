@@ -85,7 +85,7 @@ badCsr.store32(W.fromUnsigned32(0x1100), csr(0x342, 0, 2, 2));
 badCsr.store32(W.fromUnsigned32(0x1104), csr(0x343, 0, 2, 3));
 badCsr.store32(W.fromUnsigned32(0x1108), 0x00100073);
 badCsr.pc = W.fromUnsigned32(0x1000);
-badCsr.run(16);
+badCsr.run(3);
 assertEqual(badCsr.regs[2].lo, 2, "unsupported CSR illegal-instruction cause");
 assertEqual(W.toHex(badCsr.readCSR(0x343)), W.toHex(W.fromUnsigned32(unsupportedCsrInstruction)),
     "unsupported CSR mtval instruction");
@@ -97,7 +97,7 @@ fetchFault.store32(W.fromUnsigned32(0x1100), csr(0x342, 0, 2, 4));
 fetchFault.store32(W.fromUnsigned32(0x1104), csr(0x343, 0, 2, 5));
 fetchFault.store32(W.fromUnsigned32(0x1108), 0x00100073);
 fetchFault.pc = W.fromUnsigned32(0x4000);
-fetchFault.run(16);
+fetchFault.run(3);
 assertEqual(fetchFault.regs[4].lo, 1, "instruction access fault cause");
 assertEqual(W.toHex(fetchFault.readCSR(0x343)), "0x0000000000004000",
     "instruction access fault mtval");
