@@ -50,13 +50,24 @@ function dumpStall(machine, repeatedPcSteps) {
     var vm = machine.vm;
     var pc = vm.pc;
     var pcText = RV64Word.toHex(pc);
-    var half = vm.load16(pc);
-    var raw = half;
-    var length = (half & 3) === 3 ? 4 : 2;
-    if (length === 4) raw = (half | (vm.load16(RV64Word.add(pc, RV64Word.fromUnsigned32(2))) << 16)) >>> 0;
+    var half = null, nextHalf = null, raw = null, length = null, fetchError = null;
+    try {
+        // vm.pc is a virtual address after Linux enables Sv39. Fetch through
+        // the guest translation path rather than reading physical RAM directly.
+        half = vm._loadVirtual16(pc);
+        length = (half & 3) === 3 ? 4 : 2;
+        raw = half;
+        if (length === 4) {
+            nextHalf = vm._loadVirtual16(RV64Word.add(pc, RV64Word.fromUnsigned32(2)));
+            raw = (half | (nextHalf << 16)) >>> 0;
+        }
+    } catch (error) {
+        fetchError = String(error && error.message || error);
+    }
     print("===== STALL DIAGNOSTIC =====");
     print("repeatedPcSteps=" + repeatedPcSteps + " pc=" + pcText +
-        " instructionLength=" + length + " rawInstruction=0x" + (raw >>> 0).toString(16));
+        (fetchError ? " instructionFetchError=" + fetchError :
+            " instructionLength=" + length + " rawInstruction=0x" + (raw >>> 0).toString(16)));
     print("privilege=" + vm.privilege + " steps=" + vm.steps + " trapCount=" + vm.trapCount);
     if (vm.lastTrap) {
         print("lastTrap cause=" + vm.lastTrap.cause +
