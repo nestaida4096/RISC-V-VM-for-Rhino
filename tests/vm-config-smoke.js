@@ -1,7 +1,7 @@
 /*
  * Smoke tests for the shared VM configuration model.
  * Run from the repository root with the configured GraalJS host runner:
- *   java -cp ".\target\classes;.\target\graaljs\\lib\\*" GraalJsRunner tests/vm-config-smoke.js
+ *   java -cp ".\target\classes;.\target\graaljs\lib\*" GraalJsRunner tests/vm-config-smoke.js
  */
 load("src/vm-config.js");
 
