@@ -17,6 +17,12 @@ var tx="";
 var platform=RV64Platform.install(vm,{onTransmit:function(ch){tx+=ch;}});
 eq(vm.mmioDevices.length,3,"three MMIO devices mapped");
 eq(vm.load32(addr(0x0c000000)),0,"PLIC priority zero initialized");
+var overlapRejected=false;
+try{
+ vm.mapMMIO(0x1000,0x100,{read:function(){return 0;},write:function(){}});
+ vm.mapMMIO(0x1080,0x100,{read:function(){return 0;},write:function(){}});
+}catch(overlapError){overlapRejected=true;}
+eq(overlapRejected,true,"overlapping MMIO mappings are rejected");
 
 /* 16550 receive interrupt reaches PLIC MEIP and supports claim/complete. */
 vm.store32(addr(0x0c000000+40),3);       // priority[source 10]
@@ -24,11 +30,14 @@ vm.store32(addr(0x0c002000),1<<10);      // M-context source enable
 vm.store32(addr(0x0c200000),0);          // M-context threshold
 vm.store8(addr(0x10000001),1);           // UART RX interrupt enable
 platform.uart.pushInput("A");
+eq(vm.load8(addr(0x10000002))&15,4,"UART IIR reports receive-data interrupt");
+eq(vm.load8(addr(0x10000005))&1,1,"UART LSR reports data ready");
 eq(bit(vm.csrs[0x344].lo,11),1,"UART RX asserts machine external interrupt");
 eq(vm.load32(addr(0x0c001000))&(1<<10),1<<10,"PLIC pending source bitmap");
 eq(vm.load32(addr(0x0c200004)),10,"PLIC machine claim returns UART source");
 eq(bit(vm.csrs[0x344].lo,11),0,"claim deasserts PLIC interrupt while source claimed");
 eq(vm.load8(addr(0x10000000)),65,"UART RBR returns queued input byte");
+eq(vm.load8(addr(0x10000005))&1,0,"UART LSR clears data-ready after RBR read");
 vm.store32(addr(0x0c200004),10);          // complete
 eq(bit(vm.csrs[0x344].lo,11),0,"UART interrupt clears after input drained");
 vm.store8(addr(0x10000000),66);
