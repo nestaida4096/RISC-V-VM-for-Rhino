@@ -429,12 +429,23 @@
         this.store64(this._translateAddress(address, "store"), value);
     };
     RV64VM.prototype.mapMMIO = function (base, size, device) {
+        if (typeof base === "number" &&
+            (base < 0 || base > 4294967295 || Math.floor(base) !== base)) {
+            throw new Error("MMIO base must be a 32-bit address or 64-bit word pair");
+        }
+        if (!base || typeof base !== "number") {
+            if (!base || typeof base.hi !== "number" || typeof base.lo !== "number") {
+                throw new Error("Invalid MMIO base address");
+            }
+        }
         var start = typeof base === "number" ? W.fromUnsigned32(base) : W.create(base.hi, base.lo);
-        if (typeof size !== "number" || size < 1 || Math.floor(size) !== size ||
+        if (typeof size !== "number" || size < 1 || size > 4294967295 ||
+            Math.floor(size) !== size ||
             !device || typeof device.read !== "function" || typeof device.write !== "function") {
             throw new Error("Invalid MMIO mapping");
         }
         var end = W.add(start, W.fromUnsigned32(size));
+        if (W.compareUnsigned(end, start) <= 0) throw new Error("MMIO mapping wraps physical address space");
         var i, item;
         for (i = 0; i < this.mmioDevices.length; i++) {
             item = this.mmioDevices[i];
