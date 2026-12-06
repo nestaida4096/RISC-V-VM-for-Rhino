@@ -250,9 +250,8 @@
         this.steps = 0;
         /* Bounded instruction-bit decode cache. Cached records contain only immutable decode data. */
         this._decodeCacheEnabled = options.decodeCache !== false;
-        this._decodeCache = {};
-        this._decodeCacheKeys = new Array(4096);
-        this._decodeCacheNext = 0;
+        /* Fixed-size direct-mapped cache: numeric instruction signatures, no string keys. */
+        this._decodeCache = new Array(4096);
         this._decodeCacheSize = 0;
         this._decodeCacheHits = 0;
         this._decodeCacheMisses = 0;
@@ -649,9 +648,20 @@
             } else {
                 rawInstruction = firstHalf | (this._loadVirtual16(W.add(pc, W.fromUnsigned32(2))) << 16);
             }
-            var decodeKey = "$" + instructionLength + ":" +
-                (instructionLength === 2 ? firstHalf : (rawInstruction >>> 0));
-            decoded = this._decodeCacheEnabled ? this._decodeCache[decodeKey] : null;
+            var decodeSlot, decodeEntry;
+            if (this._decodeCacheEnabled) {
+                /* Mix the instruction bits and length into a 4096-slot direct-mapped index. */
+                decodeSlot = ((rawInstruction >>> 0) ^
+                    ((rawInstruction >>> 12) & 0xfffff) ^
+                    ((rawInstruction >>> 22) & 1023) ^ instructionLength) & 4095;
+                decodeEntry = this._decodeCache[decodeSlot];
+                decoded = decodeEntry &&
+                    decodeEntry.rawInstruction === rawInstruction &&
+                    decodeEntry.instructionLength === instructionLength ?
+                    decodeEntry.decoded : null;
+            } else {
+                decoded = null;
+            }
             if (decoded) {
                 this._decodeCacheHits++;
             } else {
@@ -679,15 +689,12 @@
                     } else if (decoded.opcode === 0x6f) decoded.immJ = immJ(ins);
                 }
                 if (this._decodeCacheEnabled) {
-                    /* FIFO eviction bounds memory while retaining hot instruction decodes. */
-                    if (this._decodeCacheSize === this._decodeCacheKeys.length) {
-                        delete this._decodeCache[this._decodeCacheKeys[this._decodeCacheNext]];
-                    } else {
-                        this._decodeCacheSize++;
-                    }
-                    this._decodeCache[decodeKey] = decoded;
-                    this._decodeCacheKeys[this._decodeCacheNext] = decodeKey;
-                    this._decodeCacheNext = (this._decodeCacheNext + 1) % this._decodeCacheKeys.length;
+                    if (!decodeEntry) this._decodeCacheSize++;
+                    this._decodeCache[decodeSlot] = {
+                        rawInstruction: rawInstruction,
+                        instructionLength: instructionLength,
+                        decoded: decoded
+                    };
                 }
             }
             if (decoded.illegal) {
