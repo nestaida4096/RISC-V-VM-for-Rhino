@@ -11,9 +11,10 @@ interactive serial I/O, measured performance, and current verification status,
 see the [Japanese project overview](docs/PROJECT_OVERVIEW.ja.md).
 
 The RV64 / ISO / firmware expansion is tracked in the
-[RV64・UEFI implementation roadmap](docs/RV64-UEFI-ROADMAP.ja.md). The shared
-configuration model and its limited RV32 adapter are implemented; Stage 1
-remains partial until the adapter smoke test passes. Stage 2–4 execution,
+[RV64・UEFI implementation roadmap](docs/RV64-UEFI-ROADMAP.ja.md). The shared configuration model and RV32 adapter are implemented and Stage 1
+smoke tests have passed. Stage 2 is in progress: an ES5 64-bit arithmetic layer
+and an initial standalone RV64I interpreter are present, but privileged
+execution, Sv39, ELF64, and RV64 Linux boot are not yet implemented. Stage 3–4
 storage, ISO, and firmware backends are not yet implemented.
 
 ## Shared VM configuration model
@@ -64,6 +65,31 @@ Load these scripts in the listed order from the JavaScript host runtime:
 
 The code uses ES5 syntax and does not require Node.js, Java interop, CommonJS,
 or third-party libraries.
+
+## Initial RV64I interpreter
+
+The initial RV64 core is separate from the RV32 core. Load `src/rv64-word.js`
+then `src/rv64.js`:
+
+```javascript
+load("src/rv64-word.js");
+load("src/rv64.js");
+var vm = new RV64VM({ ramBase: 0x80000000, ramSize: 128 * 1024 * 1024 });
+```
+
+RV64 registers and PC use `{ hi, lo }` signed 32-bit pairs. The current core
+implements a subset of RV64I integer operations, branches, loads/stores through
+64 bits, and EBREAK for smoke tests. Its physical RAM bus is currently limited
+to 32-bit addresses. Privileged CSR/trap/interrupt execution, Sv39, A/M
+extensions, compressed instructions, ELF64 loading, and Linux boot are not
+implemented yet.
+
+Run the focused tests:
+
+```powershell
+java -cp ".\\target\\classes;.\\target\\graaljs\\lib\\*" GraalJsRunner tests/rv64-word-smoke.js
+java -cp ".\\target\\classes;.\\target\\graaljs\\lib\\*" GraalJsRunner tests/rv64-smoke.js
+```
 
 
 ## Instantiate the existing RV32 machine from shared configuration
