@@ -392,7 +392,7 @@
         return this.load8(this._translateAddress(address, "load"));
     };
     RV64VM.prototype._loadVirtual16 = function (address) {
-        return this.load16(this._translateAddress(address, "load"));
+        return this.load16(this._translateAddress(address, "fetch"));
     };
     RV64VM.prototype._loadVirtual32 = function (address, access) {
         return this.load32(this._translateAddress(address, access || "load"));
