@@ -1,7 +1,7 @@
 /*
  * Smoke test for src/rv32.js.
- * Run from the repository root with a Rhino shell:
- *   rhino tests/rv32-smoke.js
+ * Run from the repository root with the configured GraalJS host runner:
+ *   java -cp ".\\target\\classes;.\\target\\graaljs\\lib\\*" GraalJsRunner tests/rv32-smoke.js
  */
 load("src/rv32.js");
 
