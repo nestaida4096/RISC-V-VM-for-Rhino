@@ -113,6 +113,16 @@ var sfenceEvents = [];
 var rootPteEvents = [];
 var pcTransitionEvents = [];
 var watchedRootPteAddress = W.fromUnsigned32(0x81725010);
+var satpSnapshots = [];
+var kernelSetupTrace = [];
+function readRegister(index) {
+    var value = vm.regs[index] || W.create(0, 0);
+    return W.create(value.hi, value.lo);
+}
+function readRootEntry(rootPpn, index) {
+    var rootAddress = W.shiftLeft(rootPpn, 12);
+    return vm.load64(W.add(rootAddress, W.fromUnsigned32(index * 8)));
+}
 var originalWriteCSR = vm.writeCSR;
 vm.writeCSR = function (number, value) {
     if (number === 0x180) {
@@ -122,8 +132,14 @@ vm.writeCSR = function (number, value) {
             oldValue: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
                 (vm.csrs[0x180] || W.create(0, 0)).lo),
             newValue: W.create(value.hi, value.lo),
-            tlbEntriesBefore: vm.getTLBEntryCount ? vm.getTLBEntryCount() : -1
+            tlbEntriesBefore: vm.getTLBEntryCount ? vm.getTLBEntryCount() : -1,
+            a0: readRegister(10),
+            a1: readRegister(11),
+            a2: readRegister(12),
+            rootPte2: readRootEntry(W.create(value.hi & 0x000fffff,
+                ((value.hi & 0x00000fff) << 20) | ((value.lo >>> 10) & 0x000fffff)), 2)
         });
+        satpSnapshots.push(satpEvents[satpEvents.length - 1]);
     }
     return originalWriteCSR.call(vm, number, value);
 };
@@ -251,6 +267,24 @@ print("OpenSBI entry=" + wordHex(boot.handoff.pc) +
     " DTB=" + wordHex(bootInfo.dtbAddress) +
     " initrd=" + wordHex(bootInfo.initrdStart) + ".." + wordHex(bootInfo.initrdEnd));
 
+function traceKernelSetup() {
+    var pc = vm.pc;
+    if (pc.hi !== 0 || (pc.lo >>> 0) < 0x80201030 ||
+        (pc.lo >>> 0) > 0x802010c0 || kernelSetupTrace.length >= 64) return;
+    var address = W.create(0, pc.lo);
+    kernelSetupTrace.push({
+        pc: W.create(pc.hi, pc.lo),
+        instruction: vm.load32(address) >>> 0,
+        privilege: vm.privilege,
+        satp: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
+            (vm.csrs[0x180] || W.create(0, 0)).lo),
+        a0: readRegister(10),
+        a1: readRegister(11),
+        a2: readRegister(12),
+        root2: vm.load64(W.fromUnsigned32(0x81725010)),
+        root510: vm.load64(W.fromUnsigned32(0x81725ff0))
+    });
+}
 var maxSteps = 12000000;
 var steps = 0;
 var handedOff = false;
@@ -261,6 +295,7 @@ for (steps = 0; steps < maxSteps; steps++) {
     if (vm.privilege === 1 && W.equal(vm.pc, bootInfo.kernelEntry)) handedOff = true;
     beforeTrapCount = vm.trapCount || 0;
     var pcBeforeStep = W.create(vm.pc.hi, vm.pc.lo);
+    traceKernelSetup();
     var privilegeBeforeStep = vm.privilege;
     vm.step();
     if (pcTransitionEvents.length < 64 &&
@@ -334,6 +369,20 @@ for (var trapEntryIndex = 0; trapEntryIndex < trapEntryEvents.length; trapEntryI
         " currentPC=" + wordHex(trapEntry.currentPC) +
         " satp=" + wordHex(trapEntry.satp));
 }
+print("Kernel page-table setup trace=" + kernelSetupTrace.length);
+for (var setupIndex = 0; setupIndex < kernelSetupTrace.length; setupIndex++) {
+    var setupEvent = kernelSetupTrace[setupIndex];
+    print("  PC=" + wordHex(setupEvent.pc) +
+        " insn=0x" + setupEvent.instruction.toString(16) +
+        " privilege=" + setupEvent.privilege +
+        " SATP=" + wordHex(setupEvent.satp) +
+        " a0=" + wordHex(setupEvent.a0) +
+        " a1=" + wordHex(setupEvent.a1) +
+        " a2=" + wordHex(setupEvent.a2) +
+        " root[2]=" + wordHex(setupEvent.root2) +
+        " root[510]=" + wordHex(setupEvent.root510));
+}
+print("SATP snapshots=" + satpSnapshots.length);
 print("SATP writes=" + satpEvents.length);
 for (var satpIndex = 0; satpIndex < satpEvents.length; satpIndex++) {
     var satpEvent = satpEvents[satpIndex];
