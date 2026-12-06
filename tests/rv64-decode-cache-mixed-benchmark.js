@@ -114,9 +114,9 @@ function assertSameState(a, b, round) {
         }
     }
     var data = RV64Word.fromUnsigned32(dataBase);
-    if (a.vm.load32(data).lo !== b.vm.load32(data).lo ||
-        a.vm.load32(RV64Word.add(data, RV64Word.fromUnsigned32(4))).lo !==
-            b.vm.load32(RV64Word.add(data, RV64Word.fromUnsigned32(4))).lo) {
+    if (a.vm.load32(data) !== b.vm.load32(data) ||
+        a.vm.load32(RV64Word.add(data, RV64Word.fromUnsigned32(4))) !==
+            b.vm.load32(RV64Word.add(data, RV64Word.fromUnsigned32(4)))) {
         throw new Error("A/B memory mismatch in round " + round);
     }
 }
