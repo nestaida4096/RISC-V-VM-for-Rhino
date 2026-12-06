@@ -17,10 +17,10 @@ var tx="";
 var platform=RV64Platform.install(vm,{onTransmit:function(ch){tx+=ch;}});
 eq(vm.mmioDevices.length,3,"three MMIO devices mapped");
 eq(vm.load32(addr(0x0c000000)),0,"PLIC priority zero initialized");
-var overlapRejected=false;
+var overlapRejected=false, overlapVm=new RV64VM({ramBase:0x80000000,ramSize:4096});
 try{
- vm.mapMMIO(0x1000,0x100,{read:function(){return 0;},write:function(){}});
- vm.mapMMIO(0x1080,0x100,{read:function(){return 0;},write:function(){}});
+ overlapVm.mapMMIO(0x1000,0x100,{read:function(){return 0;},write:function(){}});
+ overlapVm.mapMMIO(0x1080,0x100,{read:function(){return 0;},write:function(){}});
 }catch(overlapError){overlapRejected=true;}
 eq(overlapRejected,true,"overlapping MMIO mappings are rejected");
 
