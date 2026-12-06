@@ -117,7 +117,7 @@
                 W.compareUnsigned(endAddress, ramEnd) > 0) {
                 throw new Error("ELF64 PT_LOAD segment is outside guest RAM");
             }
-            if (memorySize > 0) {
+            if (memorySize > 0 && !options.validateOnly) {
                 var j;
                 for (j = 0; j < fileSize; j++) {
                     vm.store8(W.add(loadAddress, W.fromUnsigned32(j)), bytes[fileOffset + j] & 255);
