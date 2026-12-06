@@ -30,6 +30,141 @@
     }
     function sext32(value) { return W.fromSigned32(value | 0); }
 
+    function bits(value, low, width) {
+        return (value >>> low) & ((1 << width) - 1);
+    }
+    function sx(value, width) {
+        var shift = 32 - width;
+        return (value << shift) >> shift;
+    }
+    function encI(op, rd, f3, rs1, imm) {
+        return (((imm & 4095) << 20) | (rs1 << 15) | (f3 << 12) |
+            (rd << 7) | op) | 0;
+    }
+    function encR(op, rd, f3, rs1, rs2, f7) {
+        return ((f7 << 25) | (rs2 << 20) | (rs1 << 15) |
+            (f3 << 12) | (rd << 7) | op) | 0;
+    }
+    function encS(op, f3, rs1, rs2, imm) {
+        return (((imm >>> 5) << 25) | (rs2 << 20) | (rs1 << 15) |
+            (f3 << 12) | ((imm & 31) << 7) | op) | 0;
+    }
+    function encB(op, f3, rs1, rs2, imm) {
+        return (((imm >>> 12 & 1) << 31) | ((imm >>> 5 & 63) << 25) |
+            (rs2 << 20) | (rs1 << 15) | (f3 << 12) |
+            ((imm >>> 1 & 15) << 8) | ((imm >>> 11 & 1) << 7) | op) | 0;
+    }
+    function encU(op, rd, imm) {
+        return (imm & 0xfffff000) | (rd << 7) | op;
+    }
+    function encJ(op, rd, imm) {
+        return (((imm >>> 20 & 1) << 31) | ((imm >>> 1 & 1023) << 21) |
+            ((imm >>> 11 & 1) << 20) | ((imm >>> 12 & 255) << 12) |
+            (rd << 7) | op) | 0;
+    }
+    function decompressC(c) {
+        var q = c & 3, f3 = c >>> 13, rd = bits(c, 7, 5);
+        var rs2 = bits(c, 2, 5), rp1 = 8 + bits(c, 7, 3);
+        var rp2 = 8 + bits(c, 2, 3), imm, f2, shamt;
+        if (q === 0) {
+            if (f3 === 0) {
+                imm = (bits(c, 11, 2) << 4) | (bits(c, 7, 4) << 6) |
+                    (bits(c, 6, 1) << 2) | (bits(c, 5, 1) << 3);
+                return imm ? encI(0x13, 8 + bits(c, 2, 3), 0, 2, imm) : null;
+            }
+            if (f3 === 2 || f3 === 3) {
+                imm = (bits(c, 10, 3) << 3) | (bits(c, 6, 1) << 2) |
+                    (bits(c, 5, 1) << 6);
+                return encI(0x03, rp2, f3, rp1, imm);
+            }
+            if (f3 === 6 || f3 === 7) {
+                imm = (bits(c, 10, 3) << 3) | (bits(c, 6, 1) << 2) |
+                    (bits(c, 5, 1) << 6);
+                return encS(0x23, f3 === 6 ? 2 : 3, rp1, rp2, imm);
+            }
+            return null;
+        }
+        if (q === 1) {
+            imm = sx((bits(c, 12, 1) << 5) | bits(c, 2, 5), 6);
+            if (f3 === 0) return encI(0x13, rd, 0, rd, imm);
+            if (f3 === 1) return rd ? encI(0x1b, rd, 0, rd, imm) : null;
+            if (f3 === 2) return rd ? encI(0x13, rd, 0, 0, imm) : null;
+            if (f3 === 3) {
+                if (rd === 2) {
+                    imm = sx((bits(c, 12, 1) << 9) | (bits(c, 3, 2) << 7) |
+                        (bits(c, 5, 1) << 6) | (bits(c, 2, 1) << 5) |
+                        (bits(c, 6, 1) << 4), 10);
+                    return imm ? encI(0x13, 2, 0, 2, imm) : null;
+                }
+                if (rd === 0 || rd === 2 || imm === 0) return null;
+                return encU(0x37, rd, imm << 12);
+            }
+            if (f3 === 4) {
+                f2 = bits(c, 10, 2);
+                if (f2 === 0 || f2 === 1) {
+                    shamt = (bits(c, 12, 1) << 5) | bits(c, 2, 5);
+                    return encI(0x13, rp1, 5, rp1, shamt | (f2 === 1 ? 0x400 : 0));
+                }
+                if (f2 === 2) return encI(0x13, rp1, 7, rp1, imm);
+                f2 = bits(c, 5, 2);
+                if (bits(c, 12, 1) === 0) {
+                    if (f2 === 0) return encR(0x33, rp1, 0, rp1, rp2, 0x20);
+                    if (f2 === 1) return encR(0x33, rp1, 4, rp1, rp2, 0);
+                    if (f2 === 2) return encR(0x33, rp1, 6, rp1, rp2, 0);
+                    return encR(0x33, rp1, 7, rp1, rp2, 0);
+                }
+                if (f2 === 0) return encR(0x3b, rp1, 0, rp1, rp2, 0x20);
+                if (f2 === 1) return encR(0x3b, rp1, 0, rp1, rp2, 0);
+                return null;
+            }
+            if (f3 === 5) {
+                imm = sx((bits(c, 12, 1) << 11) | (bits(c, 11, 1) << 4) |
+                    (bits(c, 9, 2) << 8) | (bits(c, 8, 1) << 10) |
+                    (bits(c, 7, 1) << 6) | (bits(c, 6, 1) << 7) |
+                    (bits(c, 3, 3) << 1) | (bits(c, 2, 1) << 5), 12);
+                return encJ(0x6f, 0, imm);
+            }
+            if (f3 === 6 || f3 === 7) {
+                imm = sx((bits(c, 12, 1) << 8) | (bits(c, 10, 2) << 3) |
+                    (bits(c, 5, 2) << 6) | (bits(c, 3, 2) << 1) |
+                    (bits(c, 2, 1) << 5), 9);
+                return encB(0x63, f3 === 6 ? 0 : 1, rp1, 0, imm);
+            }
+            return null;
+        }
+        if (q === 2) {
+            if (f3 === 0) {
+                shamt = (bits(c, 12, 1) << 5) | bits(c, 2, 5);
+                return rd ? encI(0x13, rd, 1, rd, shamt) : null;
+            }
+            if (f3 === 2 || f3 === 3) {
+                if (!rd) return null;
+                imm = f3 === 2 ?
+                    ((bits(c, 12, 1) << 5) | (bits(c, 4, 3) << 2) | (bits(c, 2, 2) << 6)) :
+                    ((bits(c, 12, 1) << 5) | (bits(c, 5, 2) << 3) | (bits(c, 2, 3) << 6));
+                return encI(0x03, rd, f3, 2, imm);
+            }
+            if (f3 === 4) {
+                if (!bits(c, 12, 1)) {
+                    if (!rs2) return rd ? encI(0x67, 0, 0, rd, 0) : null;
+                    return rd ? encR(0x33, rd, 0, 0, rs2, 0) : null;
+                }
+                if (!rs2) {
+                    if (!rd) return 0x00100073;
+                    return encI(0x67, 1, 0, rd, 0);
+                }
+                return rd ? encR(0x33, rd, 0, rd, rs2, 0) : null;
+            }
+            if (f3 === 6 || f3 === 7) {
+                imm = f3 === 6 ?
+                    ((bits(c, 9, 4) << 2) | (bits(c, 7, 2) << 6)) :
+                    ((bits(c, 10, 3) << 3) | (bits(c, 7, 3) << 6));
+                return encS(0x23, f3 === 6 ? 2 : 3, 2, rs2, imm);
+            }
+        }
+        return null;
+    }
+
     function unsignedMultiply(a, b) {
         var aa = [a.lo & 65535, a.lo >>> 16, a.hi & 65535, a.hi >>> 16];
         var bb = [b.lo & 65535, b.lo >>> 16, b.hi & 65535, b.hi >>> 16];
@@ -380,14 +515,27 @@
             return true;
         }
         var pc = this.pc;
-        var ins;
+        var ins, rawInstruction, instructionLength = 4, firstHalf;
         try {
-            if ((pc.lo & 3) !== 0) {
+            if ((pc.lo & 1) !== 0) {
                 this._enterTrap(0, pc, pc);
                 this.steps++;
                 return true;
             }
-            ins = this._loadVirtual32(pc, "fetch") >>> 0;
+            firstHalf = this._loadVirtual16(pc);
+            if ((firstHalf & 3) !== 3) {
+                instructionLength = 2;
+                rawInstruction = firstHalf;
+                ins = decompressC(firstHalf);
+                if (ins === null) {
+                    this._enterTrap(2, W.fromUnsigned32(rawInstruction), pc);
+                    this.steps++;
+                    return true;
+                }
+            } else {
+                rawInstruction = firstHalf | (this._loadVirtual16(W.add(pc, W.fromUnsigned32(2))) << 16);
+                ins = rawInstruction >>> 0;
+            }
         } catch (fetchError) {
             var fetchText = String(fetchError && fetchError.message || fetchError);
             if (fetchError && typeof fetchError.rv64TrapCause === "number") {
@@ -404,7 +552,7 @@
         var f3 = (ins >>> 12) & 7, rs1 = (ins >>> 15) & 31;
         var rs2 = (ins >>> 20) & 31, f7 = ins >>> 25;
         var a = this.regs[rs1], b = this.regs[rs2];
-        var next = W.add(pc, W.create(0, 4));
+        var next = W.add(pc, W.fromUnsigned32(instructionLength));
         var value, address, take, shamt, status;
         try {
         switch (opcode) {
@@ -707,7 +855,7 @@
             }
             break;
         default:
-            this._enterTrap(2, W.fromUnsigned32(ins), pc);
+            this._enterTrap(2, W.fromUnsigned32(rawInstruction), pc);
             next = this.pc;
             value = null;
             break;
@@ -715,7 +863,7 @@
         } catch (instructionError) {
             var errorText = String(instructionError && instructionError.message || instructionError);
             var trapCause = 2;
-            var trapValue = W.fromUnsigned32(ins);
+            var trapValue = W.fromUnsigned32(rawInstruction);
             if (instructionError && typeof instructionError.rv64TrapCause === "number") {
                 trapCause = instructionError.rv64TrapCause;
                 trapValue = instructionError.rv64FaultAddress || address || W.create(0, 0);
@@ -737,7 +885,7 @@
             value = null;
         }
         if (value !== null && value !== undefined) this._write(rd, value);
-        if ((next.lo & 3) !== 0) {
+        if ((next.lo & 1) !== 0) {
             this._enterTrap(0, next, pc);
             next = this.pc;
         }
