@@ -241,3 +241,33 @@ poweroff coordination are also still under verification.
 
 ELF32 fixed-address loading is available separately for firmware and
 bare-metal images.
+
+
+## Build and execute upstream OpenSBI FW_JUMP
+
+The real-firmware integration test uses the upstream OpenSBI v1.5.1 generic
+platform and builds an RV64IMAC image compatible with the currently implemented
+integer CPU extensions. On a Linux build host, provide an RV64 cross compiler
+(for example, `riscv64-linux-gnu-gcc`) and run:
+
+```sh
+./tools/build-opensbi-fw-jump.sh
+```
+
+The script creates `dist/opensbi/fw_jump.elf` and records the build settings in
+`dist/opensbi/build-info.txt`. The firmware is linked at `0x80000000`, with
+the next-stage entry at `0x80200000`. Its FDT address is taken from incoming
+register `a1`, matching the VM handoff API.
+
+Run the upstream-binary integration test from the repository root using the
+configured GraalJS runner:
+
+```sh
+java -cp "target/classes:target/graaljs/lib/*" GraalJsRunner tests/rv64-opensbi-upstream-smoke.js
+```
+
+The test reads the ELF using GraalJS Java NIO host access, validates and loads
+its PT_LOAD segments, builds the VM DTB, then executes firmware instructions
+until OpenSBI hands off to the S-mode next-stage address. It is an integration
+test, not a claim of complete RISC-V or OpenSBI compatibility. Any unsupported
+instruction/CSR encountered before handoff is reported for targeted follow-up.
