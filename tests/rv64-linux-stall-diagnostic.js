@@ -133,7 +133,7 @@ var linuxVersionSeen = false;
 var initramfsSeen = false;
 var shellStarted = false;
 var shellPromptSeen = false;
-var previousPc = "";
+var pcVisits = {};
 var samePcSteps = 0;
 var STALL_THRESHOLD = 250000;
 
@@ -147,11 +147,8 @@ while (!vm.halted && !shellPromptSeen) {
     if (shellStarted && /# $/.test(vm.output)) shellPromptSeen = true;
 
     var currentPc = W.toHex(vm.pc);
-    if (currentPc === previousPc) samePcSteps++;
-    else {
-        previousPc = currentPc;
-        samePcSteps = 0;
-    }
+    pcVisits[currentPc] = (pcVisits[currentPc] || 0) + 1;
+    samePcSteps = pcVisits[currentPc];
     if (samePcSteps >= STALL_THRESHOLD) {
         var newOutput = vm.output.substring(previousOutputLength);
         if (newOutput.length) {
