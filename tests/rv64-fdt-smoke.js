@@ -8,6 +8,12 @@ var W=RV64Word;
 function eq(a,b,label){if(a!==b)throw new Error("FAIL "+label+": expected "+b+", got "+a);}
 function be32(a,o){return (((a[o]<<24)>>>0)|(a[o+1]<<16)|(a[o+2]<<8)|a[o+3])>>>0;}
 function cstr(a,o){var s="";while(o<a.length&&a[o]!==0)s+=String.fromCharCode(a[o++]);return s;}
+function readBE32(vm,address){
+    return (((vm.load8(address)<<24)>>>0) |
+        (vm.load8(W.add(address,W.fromUnsigned32(1)))<<16) |
+        (vm.load8(W.add(address,W.fromUnsigned32(2)))<<8) |
+        vm.load8(W.add(address,W.fromUnsigned32(3))))>>>0;
+}
 function parse(bytes){
     var struct=be32(bytes,8),strings=be32(bytes,12),size=be32(bytes,36);
     var pos=struct,end=struct+size,stack=[],props={};
@@ -62,6 +68,6 @@ var written=RV64FDT.writeLinuxDTB(vm,W.add(memoryBase,W.fromUnsigned32(0x1000)),
     memoryBase:memoryBase,memorySize:memorySize
 });
 eq(written.size,written.bytes.length,"DTB write result size");
-eq(vm.load32(W.add(memoryBase,W.fromUnsigned32(0x1000)))>>>0,0xd00dfeed,"DTB copied into high RAM");
-eq(vm.load32(W.add(memoryBase,W.fromUnsigned32(0x1004)))>>>0,written.size,"copied DTB total size");
+eq(readBE32(vm,W.add(memoryBase,W.fromUnsigned32(0x1000))),0xd00dfeed,"DTB copied into high RAM");
+eq(readBE32(vm,W.add(memoryBase,W.fromUnsigned32(0x1004))),written.size,"copied DTB total size");
 print("PASS: RV64 DTB 64-bit address/size cells, high RAM/initrd addresses, device reg tuples, and memory copy");
