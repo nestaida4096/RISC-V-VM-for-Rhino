@@ -148,13 +148,14 @@
         b.property("ranges", []);
         b.begin(clintName); b.string("compatible", "sifive,clint0");
         b.reg("reg", clintBase, clintSize);
-        b.property("interrupts-extended", cells64(hartId).concat([0, 3], cells64(hartId), [0, 7]));
+        var hartCell = []; be32(hartCell, hartId);
+        b.property("interrupts-extended", hartCell.concat([0, 3], hartCell, [0, 7]));
         b.end();
         b.begin(plicName); b.string("compatible", "sifive,plic-1.0.0");
         b.reg("reg", plicBase, plicSize);
         b.u32("#interrupt-cells", 1); b.property("interrupt-controller", []);
         b.u32("riscv,ndev", 31); b.u32("phandle", 3);
-        b.property("interrupts-extended", cells64(hartId).concat([0, 11], cells64(hartId), [0, 9]));
+        b.property("interrupts-extended", hartCell.concat([0, 11], hartCell, [0, 9]));
         b.end();
         b.begin(uartName); b.string("compatible", "ns16550a");
         b.reg("reg", uartBase, uartSize); b.u32("clock-frequency", 3686400);
