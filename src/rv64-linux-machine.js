@@ -19,9 +19,27 @@
             !root.RV64ELF || !root.RV64FDT || !root.RV64Platform) {
             throw new Error("Load RV64 core, Sv39, ELF64, and FDT modules before rv64-linux-machine.js");
         }
-        var vm = new root.RV64VM(options);
+        var platformOptions = {}, vmOptions = {}, optionKey;
+        for (optionKey in options) {
+            if (Object.prototype.hasOwnProperty.call(options, optionKey)) vmOptions[optionKey] = options[optionKey];
+        }
+        if (options.platform) {
+            for (optionKey in options.platform) {
+                if (Object.prototype.hasOwnProperty.call(options.platform, optionKey)) {
+                    platformOptions[optionKey] = options.platform[optionKey];
+                }
+            }
+        }
+        var hartId = options.hartId !== undefined ? options.hartId :
+            (platformOptions.hartId !== undefined ? platformOptions.hartId : 0);
+        if (platformOptions.hartId !== undefined && platformOptions.hartId !== hartId) {
+            throw new Error("VM and platform hartId must match");
+        }
+        platformOptions.hartId = hartId;
+        vmOptions.hartId = hartId;
+        var vm = new root.RV64VM(vmOptions);
         root.RV64Sv39.install(vm, options.sv39 || {});
-        var platform = root.RV64Platform.install(vm, options.platform || {});
+        var platform = root.RV64Platform.install(vm, platformOptions);
         var ramBase = vm.ramBaseWord;
         var ramSize = W.create(Math.floor(vm.ramSize / 4294967296), vm.ramSize >>> 0);
         var ramEnd = W.add(ramBase, ramSize);
@@ -83,6 +101,9 @@
             if (!kernelBytes || !kernelBytes.length) {
                 throw new Error("ELF64 Linux kernel image is empty");
             }
+            if (bootOptions.hartId !== undefined && bootOptions.hartId !== hartId) {
+                throw new Error("Boot DTB hartId must match the VM hartId");
+            }
             initrdBytes = initrdBytes || [];
             var dtbReserve = 0x10000;
             var dtbAddress = asAddress(bootOptions.dtbAddress,
@@ -143,7 +164,7 @@
                 plicSize: platform.sizes.plic,
                 clockHz: platform.timebaseFrequency,
                 bootargs: bootOptions.bootargs || "console=ttyS0",
-                hartId: bootOptions.hartId || 0,
+                hartId: hartId,
                 isa: bootOptions.isa || "rv64imac_zicsr_zifencei"
             };
             if (initrdBytes.length) {
@@ -154,7 +175,11 @@
                 var key;
                 for (key in bootOptions.dtbOptions) {
                     if (Object.prototype.hasOwnProperty.call(bootOptions.dtbOptions, key) &&
-                        key !== "memoryBase" && key !== "memorySize" && key !== "includeSoc") {
+                        key !== "memoryBase" && key !== "memorySize" && key !== "includeSoc" &&
+                        key !== "uartBase" && key !== "uartSize" &&
+                        key !== "clintBase" && key !== "clintSize" &&
+                        key !== "plicBase" && key !== "plicSize" &&
+                        key !== "clockHz" && key !== "hartId") {
                         dtbOptions[key] = bootOptions.dtbOptions[key];
                     }
                 }
@@ -174,7 +199,7 @@
                 initrdEnd: initrdBytes.length ? initrdEnd : null,
                 dtbAddress: dtbAddress,
                 dtbSize: dtbBytes.length,
-                hartId: bootOptions.hartId || 0,
+                hartId: hartId,
                 privilegeAtReturn: vm.privilege,
                 firmwareHandoffRequired: true
             };
