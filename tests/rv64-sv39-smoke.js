@@ -31,12 +31,15 @@ assertEqual((vm.load64(W.fromUnsigned32(0x4020)).lo >>> 6) & 1, 1, "accessed bit
 vm.translateSv39(va, "store");
 assertEqual((vm.load64(W.fromUnsigned32(0x4020)).lo >>> 7) & 1, 1, "dirty bit set on store");
 
+/* PTE changes require an address-specific SFENCE.VMA before reuse. */
 /* U-mode cannot access a supervisor-only leaf. */
 vm.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32((5 << 10) | 0x0c7)); // V,R,W,X,A,D; U=0
+vm.sfenceVMA(va, null);
 assertThrows(function () { vm.translateSv39(va, "load"); }, 13, "U-mode supervisor-page protection");
 
 /* Invalid PTE produces a load page fault. */
 vm.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32(0));
+vm.sfenceVMA(va, null);
 assertThrows(function () { vm.translateSv39(va, "load"); }, 13, "invalid leaf PTE");
 
 /* Non-canonical virtual addresses are rejected in Sv39 mode. */
