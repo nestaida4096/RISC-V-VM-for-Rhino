@@ -20,9 +20,9 @@ vm.loadProgram([
     csr(0x300, 2, 1, 4),  // CSRRW x4,mstatus,x2
     csr(0x300, 3, 2, 5),  // CSRRS x5,mstatus,x3
     csr(0x300, 2, 3, 6),  // CSRRC x6,mstatus,x2
-    csr(0x300, 4, 5, 7),  // CSRRWI x7,mstatus,4
-    csr(0x300, 1, 6, 11), // CSRRSI x11,mstatus,1
-    csr(0x300, 1, 7, 12), // CSRRCI x12,mstatus,1
+    csr(0x300, 8, 5, 7),  // CSRRWI x7,mstatus,8
+    csr(0x300, 2, 6, 11), // CSRRSI x11,mstatus,2
+    csr(0x300, 2, 7, 12), // CSRRCI x12,mstatus,2
     csr(0x305, 1, 1, 0),  // CSRRW x0,mtvec,x1
     0x00000073,            // ECALL from M-mode
     0x00700513,            // ADDI x10,x0,7
@@ -40,8 +40,8 @@ assertEqual(vm.regs[4].lo, 0, "CSRRW old value");
 assertEqual(vm.regs[5].lo, 8, "CSRRS old value");
 assertEqual(vm.regs[6].lo, 10, "CSRRC old value");
 assertEqual(vm.regs[7].lo, 2, "CSRRWI old value");
-assertEqual(vm.regs[11].lo, 4, "CSRRSI old value");
-assertEqual(vm.regs[12].lo, 5, "CSRRCI old value");
+assertEqual(vm.regs[11].lo, 8, "CSRRSI old value");
+assertEqual(vm.regs[12].lo, 10, "CSRRCI old value");
 assertEqual(vm.regs[8].lo, 11, "M-mode ECALL cause");
 assertEqual(vm.regs[9].lo, 0x1020, "M-mode trap return PC");
 assertEqual(vm.regs[10].lo, 7, "execution resumes after ECALL");
