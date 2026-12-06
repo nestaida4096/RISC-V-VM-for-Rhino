@@ -60,7 +60,7 @@ storeFault.regs[1] = W.fromUnsigned32(0x6000);
 storeFault.regs[2] = W.fromUnsigned32(0x1234);
 storeFault.step();
 eq(storeFault.readCSR(0x342).lo, 15, "store page-fault cause");
-eq(W.toHex(storeFault.readCSR(0x343)), "0x0000000000006000", "store page-fault mtval");
+eq(W.toHex(storeFault.readCSR(0x343)), "0x0000000000006008", "store page-fault mtval");
 
 /* M-mode bypasses SATP; MPRV applies MPP permissions to data accesses. */
 var machine = makeVm(0x5b, 0x13, 3);
