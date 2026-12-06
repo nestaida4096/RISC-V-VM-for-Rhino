@@ -51,7 +51,7 @@ eq(vm.regs[3].lo, 18, "C.ADD");
 /* Compact loads and stores: C.LD, C.SD, C.LW, C.SW. */
 vm = makeVm();
 var dataAddress = W.fromUnsigned32(0x1800);
-vm.store64(dataAddress, W.create(0x11223344, 0x55667788));
+vm.store64(W.add(dataAddress, W.fromUnsigned32(8)), W.create(0x11223344, 0x55667788));
 vm.regs[9] = dataAddress;
 vm.regs[10] = W.fromUnsigned32(0xaabbccdd);
 put16(vm, 0x1000, 0x6480); // C.LD x8,8(x9)
