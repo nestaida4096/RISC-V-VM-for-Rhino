@@ -26,8 +26,7 @@ function create(options){
   if(off>=0x2000&&off<0x2100){
    ctx=Math.floor((off-0x2000)/0x80);base=off-0x2000-ctx*0x80;
    if(ctx>1)return 0;
-   if(base===0)return 0;
-   if(base===4){var bits=0,j;for(j=1;j<=n;j++)if(enables[ctx][j])bits|=(1<<j);return bits|0;}
+   if(base===0){var bits=0,j;for(j=1;j<=n;j++)if(enables[ctx][j])bits|=(1<<j);return bits|0;}
   }
   if(off>=0x200000&&off<0x202000){
    ctx=Math.floor((off-0x200000)/0x1000);base=off-0x200000-ctx*0x1000;
@@ -45,14 +44,14 @@ function create(options){
   if(off>=0x2000&&off<0x2100){
    ctx=Math.floor((off-0x2000)/0x80);base=off-0x2000-ctx*0x80;
    if(ctx>1)return;
-   if(base===4)for(j=1;j<=n;j++)enables[ctx][j]=!!(value&(1<<j));
+   if(base===0)for(j=1;j<=n;j++)enables[ctx][j]=!!(value&(1<<j));
    update();return;
   }
   if(off>=0x200000&&off<0x202000){
    ctx=Math.floor((off-0x200000)/0x1000);base=off-0x200000-ctx*0x1000;
    if(ctx>1)return;
    if(base===0)threshold[ctx]=value&7;
-   else if(base===4){src=value;if(src>0&&src<=n)claimed[src]=false;}
+   else if(base===4){src=value;if(src>0&&src<=n){claimed[src]=false;if(level[src])pending[src]=true;}}
    update();
   }
  }
