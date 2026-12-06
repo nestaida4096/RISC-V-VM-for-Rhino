@@ -110,35 +110,70 @@
         if (number === 0x300) value = W.create(value.hi & 0x80000000, value.lo & 0x007ff9aa);
         this._setCSR(number, value);
     };
-    RV64VM.prototype._enterTrap = function (cause, value, faultPC) {
+    RV64VM.prototype.setInterrupt = function (cause, pending) {
+        if (cause !== 1 && cause !== 3 && cause !== 5 && cause !== 7 &&
+            cause !== 9 && cause !== 11) {
+            throw new Error("Unsupported interrupt cause " + cause);
+        }
+        var mask = W.fromUnsigned32(1 << cause);
+        var mip = this.csrs[0x344] || W.create(0, 0);
+        this._setCSR(0x344, pending ? W.or(mip, mask) : W.and(mip, W.not(mask)));
+    };
+    RV64VM.prototype._pendingInterrupt = function () {
+        var status = this.csrs[0x300] || W.create(0, 0);
+        var enabled = this.csrs[0x304] || W.create(0, 0);
+        var pending = this.csrs[0x344] || W.create(0, 0);
+        var delegated = this.csrs[0x303] || W.create(0, 0);
+        var active = W.and(enabled, pending);
+        var priority = [11, 3, 7, 9, 1, 5];
+        var i, cause, bit, goesToS, globalEnabled;
+        for (i = 0; i < priority.length; i++) {
+            cause = priority[i];
+            bit = (active.lo >>> cause) & 1;
+            if (!bit) continue;
+            goesToS = this.privilege !== 3 && ((delegated.lo >>> cause) & 1) !== 0;
+            if (goesToS) {
+                globalEnabled = this.privilege < 1 || (this.privilege === 1 && (status.lo & 2) !== 0);
+            } else {
+                globalEnabled = this.privilege < 3 || (this.privilege === 3 && (status.lo & 8) !== 0);
+            }
+            if (globalEnabled) return cause;
+        }
+        return -1;
+    };
+    RV64VM.prototype._enterTrap = function (cause, value, faultPC, isInterrupt) {
         var delegated = false, delegation, status, target, previous = this.privilege;
+        var causeValue = W.create(isInterrupt ? 0x80000000 : 0, cause);
         if (previous !== 3 && cause < 32) {
-            delegation = this.csrs[0x302] || W.create(0, 0);
+            delegation = this.csrs[isInterrupt ? 0x303 : 0x302] || W.create(0, 0);
             delegated = ((delegation.lo >>> cause) & 1) !== 0;
         }
         if (delegated) {
             this._setCSR(0x141, faultPC);
-            this._setCSR(0x142, W.fromUnsigned32(cause));
+            this._setCSR(0x142, causeValue);
             this._setCSR(0x143, value || W.create(0, 0));
             status = this.csrs[0x300] || W.create(0, 0);
-            status = W.create(0, (status.lo & ~0x122) |
+            status = W.create(status.hi, (status.lo & ~0x122) |
                 ((status.lo & 2) ? 0x20 : 0) | (previous === 1 ? 0x100 : 0));
             this._setCSR(0x300, status);
             target = this.csrs[0x105] || W.create(0, 0);
             this.privilege = 1;
         } else {
             this._setCSR(0x341, faultPC);
-            this._setCSR(0x342, W.fromUnsigned32(cause));
+            this._setCSR(0x342, causeValue);
             this._setCSR(0x343, value || W.create(0, 0));
             status = this.csrs[0x300] || W.create(0, 0);
-            status = W.create(0, (status.lo & ~0x1888) |
+            status = W.create(status.hi, (status.lo & ~0x1888) |
                 ((status.lo & 8) ? 0x80 : 0) | (previous << 11));
             this._setCSR(0x300, status);
             target = this.csrs[0x305] || W.create(0, 0);
             this.privilege = 3;
         }
         this.pc = W.and(target, W.create(-1, -4));
-        this.lastTrap = { cause: cause, value: value || W.create(0, 0), delegated: delegated, from: previous, to: this.privilege };
+        if (isInterrupt && (target.lo & 3) === 1) {
+            this.pc = W.add(this.pc, W.fromUnsigned32(cause * 4));
+        }
+        this.lastTrap = { cause: cause, interrupt: !!isInterrupt, value: value || W.create(0, 0), delegated: delegated, from: previous, to: this.privilege };
         this.trapCount++;
     };
     RV64VM.prototype._address = function (address, width) {
@@ -223,6 +258,12 @@
 
     RV64VM.prototype.step = function () {
         if (this.halted) return false;
+        var pendingInterrupt = this._pendingInterrupt();
+        if (pendingInterrupt >= 0) {
+            this._enterTrap(pendingInterrupt, W.create(0, 0), this.pc, true);
+            this.steps++;
+            return true;
+        }
         var pc = this.pc;
         var ins;
         try {
