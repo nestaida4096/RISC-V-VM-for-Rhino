@@ -1,7 +1,7 @@
 /*
  * Integration smoke tests for the shared VM configuration and RV32 adapter.
  * Run from the repository root with the configured GraalJS host runner:
- *   java -cp ".\\target\\classes;.\\target\\graaljs\\lib\\*" GraalJsRunner tests/vm-config-rv32-adapter-smoke.js
+ *   java -cp ".\target\classes;.\target\graaljs\lib\*" GraalJsRunner tests/vm-config-rv32-adapter-smoke.js
  */
 load("src/vm-config.js");
 load("src/rv32.js");
