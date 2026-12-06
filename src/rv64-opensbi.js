@@ -101,5 +101,75 @@
         };
     }
 
-    root.RV64OpenSBI = { load: load, start: start };
+    /*
+     * Connect a prepared Linux image to a loaded OpenSBI firmware.
+     * SBI calls are deliberately not intercepted here: ECALL traps enter the
+     * firmware's mtvec and are serviced by the firmware instructions.
+     */
+    function launchLinux(machine, firmwareBytes, bootInfo, options) {
+        options = options || {};
+        if (!machine || !machine.vm || !machine.platform || !bootInfo ||
+            !bootInfo.dtbAddress || !bootInfo.kernelEntry) {
+            throw new Error("A prepared RV64 Linux machine and boot information are required");
+        }
+        var W = root.RV64Word, vm = machine.vm, reserved = [], i, segment;
+        if (!W) throw new Error("RV64Word is required");
+        for (i = 0; i < bootInfo.segments.length; i++) {
+            segment = bootInfo.segments[i];
+            reserved.push({ start: segment.address, end: segment.end });
+        }
+        if (bootInfo.initrdStart && bootInfo.initrdEnd) {
+            reserved.push({ start: bootInfo.initrdStart, end: bootInfo.initrdEnd });
+        }
+        var dtbSize = bootInfo.dtbSize || 0;
+        var dtbEnd = W.add(bootInfo.dtbAddress,
+            W.create(Math.floor(dtbSize / 4294967296), dtbSize >>> 0));
+        reserved.push({ start: bootInfo.dtbAddress, end: dtbEnd });
+        var validation = load(vm, firmwareBytes, {
+            loadBias: options.loadBias,
+            reservedRanges: reserved,
+            validateOnly: true
+        });
+        var firmware = load(vm, firmwareBytes, {
+            loadBias: options.loadBias,
+            reservedRanges: reserved
+        });
+        var handoff = start(vm, firmware, bootInfo.dtbAddress);
+        return {
+            vm: vm,
+            platform: machine.platform,
+            firmware: firmware,
+            handoff: handoff,
+            kernelEntry: W.create(bootInfo.kernelEntry.hi, bootInfo.kernelEntry.lo),
+            dtbAddress: W.create(bootInfo.dtbAddress.hi, bootInfo.dtbAddress.lo),
+            validation: validation
+        };
+    }
+
+    function run(boot, maxSteps) {
+        if (!boot || !boot.vm) throw new Error("An active OpenSBI boot is required");
+        return boot.vm.run(maxSteps);
+    }
+
+    function step(boot) {
+        if (!boot || !boot.vm) throw new Error("An active OpenSBI boot is required");
+        return boot.vm.step();
+    }
+
+    function pushInput(boot, text) {
+        if (!boot || !boot.platform || !boot.platform.uart ||
+            typeof boot.platform.uart.pushInput !== "function") {
+            throw new Error("The active boot has no host-input-capable UART");
+        }
+        boot.platform.uart.pushInput(text);
+    }
+
+    root.RV64OpenSBI = {
+        load: load,
+        start: start,
+        launchLinux: launchLinux,
+        run: run,
+        step: step,
+        pushInput: pushInput
+    };
 }(this));
