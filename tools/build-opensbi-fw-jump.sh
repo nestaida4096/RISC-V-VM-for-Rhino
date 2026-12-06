@@ -64,6 +64,15 @@ if [ ! -s "$ELF" ]; then
     exit 1
 fi
 cp "$ELF" "$OUTPUT_DIR/fw_jump.elf"
+if ! command -v base64 >/dev/null 2>&1; then
+    echo "ERROR: base64 is required to generate the GraalJS-compatible image wrapper." >&2
+    exit 1
+fi
+{
+    printf '%s' 'var RV64OpenSBIBase64 = "'
+    base64 "$ELF" | tr -d '\n'
+    printf '%s\n' '";'
+} > "$OUTPUT_DIR/fw_jump-base64.js"
 if [ -s "$BUILD_DIR/platform/generic/firmware/fw_jump.bin" ]; then
     cp "$BUILD_DIR/platform/generic/firmware/fw_jump.bin" "$OUTPUT_DIR/fw_jump.bin"
 fi
@@ -80,3 +89,4 @@ printf '%s\n' \
     > "$OUTPUT_DIR/build-info.txt"
 
 echo "OpenSBI firmware ready: $OUTPUT_DIR/fw_jump.elf"
+echo "GraalJS image wrapper ready: $OUTPUT_DIR/fw_jump-base64.js"
