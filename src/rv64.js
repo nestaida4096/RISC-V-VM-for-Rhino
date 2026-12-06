@@ -531,6 +531,15 @@
             var atomicWidth = f3 === 2 ? 4 : (f3 === 3 ? 8 : 0);
             var physicalAtomicAddress, atomicOld, atomicNew, atomicSuccess;
             if (atomicWidth === 0) throw new Error("Illegal atomic width");
+            if (atomicFunct5 === 2 && rs2 !== 0) {
+                throw new Error("Illegal LR encoding: rs2 must be zero");
+            }
+            if (atomicFunct5 !== 2 && atomicFunct5 !== 3 &&
+                atomicFunct5 !== 0 && atomicFunct5 !== 1 && atomicFunct5 !== 4 &&
+                atomicFunct5 !== 8 && atomicFunct5 !== 12 && atomicFunct5 !== 16 &&
+                atomicFunct5 !== 20 && atomicFunct5 !== 24 && atomicFunct5 !== 28) {
+                throw new Error("Illegal AMO funct5");
+            }
             address = a;
             if ((address.lo & (atomicWidth - 1)) !== 0) {
                 this._enterTrap(atomicFunct5 === 2 ? 4 : 6, address, pc);
@@ -539,7 +548,6 @@
                 break;
             }
             if (atomicFunct5 === 2) { // LR.W / LR.D
-                if (rs2 !== 0) throw new Error("Illegal LR encoding: rs2 must be zero");
                 physicalAtomicAddress = this._translateAddress(address, "load");
                 atomicOld = atomicWidth === 4 ?
                     W.fromSigned32(this.load32(physicalAtomicAddress)) :
