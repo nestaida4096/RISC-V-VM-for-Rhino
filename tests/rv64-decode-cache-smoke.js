@@ -54,4 +54,20 @@ compressed.step();
 assertEqual(compressed._decodeCacheMisses, 1, "compressed instruction decoded once");
 assertEqual(compressed._decodeCacheHits, 1, "compressed decode reused");
 
+/* Direct-mapped slot collisions must compare the complete instruction signature. */
+var collision = new RV64VM({ ramBase: 0x1000, ramSize: 0x10000 });
+collision.loadProgram([
+    0x00100093, // addi x1,x0,1
+    0x00180013  // addi x0,x16,1; same 4096-slot hash as the first encoding
+]);
+collision.step();
+collision.step();
+collision.pc = W.fromUnsigned32(0x1000);
+collision.step();
+assertEqual(collision.regs[1].lo, 1, "colliding cache entries preserve instruction identity");
+assertEqual(collision._decodeCacheMisses, 3, "a replaced direct-mapped entry is decoded again");
+assertEqual(collision._decodeCacheHits, 0, "colliding instructions are never mistaken for hits");
+assertEqual(collision._decodeCacheSize, 1, "direct-mapped cache occupancy counts populated slots");
+assertEqual(collision._decodeCache.length, 4096, "direct-mapped cache has a fixed 4096-slot capacity");
+
 print("PASS: RV64 decode cache reuse, self-modifying code safety, and compressed instructions");
