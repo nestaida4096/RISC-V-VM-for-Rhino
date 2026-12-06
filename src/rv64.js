@@ -73,13 +73,17 @@
                 return imm ? encI(0x13, 8 + bits(c, 2, 3), 0, 2, imm) : null;
             }
             if (f3 === 2 || f3 === 3) {
-                imm = (bits(c, 10, 3) << 3) | (bits(c, 6, 1) << 2) |
-                    (bits(c, 5, 1) << 6);
+                imm = (bits(c, 10, 3) << 3) |
+                    (f3 === 2 ?
+                        ((bits(c, 6, 1) << 2) | (bits(c, 5, 1) << 6)) :
+                        ((bits(c, 6, 1) << 7) | (bits(c, 5, 1) << 6)));
                 return encI(0x03, rp2, f3, rp1, imm);
             }
             if (f3 === 6 || f3 === 7) {
-                imm = (bits(c, 10, 3) << 3) | (bits(c, 6, 1) << 2) |
-                    (bits(c, 5, 1) << 6);
+                imm = (bits(c, 10, 3) << 3) |
+                    (f3 === 6 ?
+                        ((bits(c, 6, 1) << 2) | (bits(c, 5, 1) << 6)) :
+                        ((bits(c, 6, 1) << 7) | (bits(c, 5, 1) << 6)));
                 return encS(0x23, f3 === 6 ? 2 : 3, rp1, rp2, imm);
             }
             return null;
