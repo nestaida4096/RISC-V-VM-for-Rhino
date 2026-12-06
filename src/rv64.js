@@ -941,11 +941,14 @@
                 } else if (ins === 0x10500073) {
                     if (this.privilege < 3 &&
                         (((this.csrs[0x300] || W.create(0, 0)).lo >>> 21) & 1)) {
-                        throw new Error("WFI prohibited by mstatus.TW");
-                    }
-                    // WFI is permitted to behave as a NOP; the host scheduler
+                        this._enterTrap(2, W.create(0x00105000, 0x00000073), pc);
+                        next = this.pc;
+                        value = null;
+                    } else {
+                        // WFI is permitted to behave as a NOP; the host scheduler
                     // advances virtual devices and checks interrupts per step.
-                    value = null;
+                        value = null;
+                    }
                 }
                 else throw new Error("Unsupported privileged instruction 0x" + ins.toString(16));
             } else {
