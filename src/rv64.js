@@ -30,6 +30,66 @@
     }
     function sext32(value) { return W.fromSigned32(value | 0); }
 
+    function unsignedMultiply(a, b) {
+        var aa = [a.lo & 65535, a.lo >>> 16, a.hi & 65535, a.hi >>> 16];
+        var bb = [b.lo & 65535, b.lo >>> 16, b.hi & 65535, b.hi >>> 16];
+        var out = [0, 0, 0, 0, 0, 0, 0, 0];
+        var i, j, k, carry, value;
+        for (i = 0; i < 4; i++) {
+            carry = 0;
+            for (j = 0; j < 4; j++) {
+                k = i + j;
+                value = out[k] + aa[i] * bb[j] + carry;
+                out[k] = value % 65536;
+                carry = Math.floor(value / 65536);
+            }
+            k = i + 4;
+            while (carry && k < 8) {
+                value = out[k] + carry;
+                out[k] = value % 65536;
+                carry = Math.floor(value / 65536);
+                k++;
+            }
+        }
+        return {
+            low: W.create((out[3] << 16) | out[2], (out[1] << 16) | out[0]),
+            high: W.create((out[7] << 16) | out[6], (out[5] << 16) | out[4])
+        };
+    }
+    function unsignedDivide(dividend, divisor) {
+        var quotient = W.create(0, 0), remainder = W.create(0, 0);
+        var i, carry, bit, shifted;
+        if (W.isZero(divisor)) return { quotient: W.create(-1, -1), remainder: dividend };
+        for (i = 63; i >= 0; i--) {
+            carry = (remainder.hi >>> 31) & 1;
+            shifted = W.shiftLeft(remainder, 1);
+            bit = i >= 32 ? ((dividend.hi >>> (i - 32)) & 1) :
+                ((dividend.lo >>> i) & 1);
+            remainder = W.create(shifted.hi, shifted.lo | bit);
+            if (carry || W.compareUnsigned(remainder, divisor) >= 0) {
+                remainder = W.subtract(remainder, divisor);
+                if (i >= 32) quotient.hi = (quotient.hi | (1 << (i - 32))) | 0;
+                else quotient.lo = (quotient.lo | (1 << i)) | 0;
+            }
+        }
+        return { quotient: quotient, remainder: remainder };
+    }
+    function signedDivide(dividend, divisor) {
+        var negativeDividend = dividend.hi < 0;
+        var negativeDivisor = divisor.hi < 0;
+        var a = negativeDividend ? W.negate(dividend) : dividend;
+        var b = negativeDivisor ? W.negate(divisor) : divisor;
+        var result = unsignedDivide(a, b);
+        if (negativeDividend !== negativeDivisor) result.quotient = W.negate(result.quotient);
+        if (negativeDividend) result.remainder = W.negate(result.remainder);
+        return result;
+    }
+    function multiplyLow32(a, b) {
+        var al = a.lo & 65535, ah = a.lo >>> 16;
+        var bl = b.lo & 65535, bh = b.lo >>> 16;
+        return (al * bl + (((al * bh + ah * bl) & 65535) << 16)) | 0;
+    }
+
     function RV64VM(options) {
         options = options || {};
         W = root.RV64Word;
@@ -417,7 +477,29 @@
             else throw new Error("Illegal OP-IMM-32");
             break;
         case 0x33: // OP
-            if (f7 === 0 && f3 === 0) value = W.add(a, b);
+            if (f7 === 1) {
+                var product, division;
+                if (f3 === 0) value = unsignedMultiply(a, b).low; // MUL
+                else if (f3 === 1) { // MULH
+                    product = unsignedMultiply(a, b);
+                    if (a.hi < 0) product.high = W.subtract(product.high, b);
+                    if (b.hi < 0) product.high = W.subtract(product.high, a);
+                    value = product.high;
+                } else if (f3 === 2) { // MULHSU
+                    product = unsignedMultiply(a, b);
+                    if (a.hi < 0) product.high = W.subtract(product.high, b);
+                    value = product.high;
+                } else if (f3 === 3) value = unsignedMultiply(a, b).high; // MULHU
+                else if (f3 === 4) { // DIV
+                    if (W.isZero(b)) value = W.create(-1, -1);
+                    else value = signedDivide(a, b).quotient;
+                } else if (f3 === 5) value = unsignedDivide(a, b).quotient; // DIVU
+                else if (f3 === 6) { // REM
+                    if (W.isZero(b)) value = a;
+                    else value = signedDivide(a, b).remainder;
+                } else if (f3 === 7) value = unsignedDivide(a, b).remainder; // REMU
+                else throw new Error("Illegal M-extension funct3");
+            } else if (f7 === 0 && f3 === 0) value = W.add(a, b);
             else if (f7 === 32 && f3 === 0) value = W.subtract(a, b);
             else if (f7 === 0 && f3 === 1) value = W.shiftLeft(a, b.lo & 63);
             else if (f7 === 0 && f3 === 2) value = W.fromUnsigned32(W.compareSigned(a, b) < 0 ? 1 : 0);
@@ -430,7 +512,29 @@
             else throw new Error("Illegal OP");
             break;
         case 0x3b: // OP-32
-            if (f7 === 0 && f3 === 0) value = sext32((a.lo + b.lo) | 0);
+            if (f7 === 1) {
+                var wordA = a.lo | 0, wordB = b.lo | 0, wordResult;
+                if (f3 === 0) value = sext32(multiplyLow32(a, b)); // MULW
+                else if (f3 === 4) { // DIVW
+                    if (wordB === 0) wordResult = -1;
+                    else if (wordA === -2147483648 && wordB === -1) wordResult = -2147483648;
+                    else wordResult = (wordA / wordB) | 0;
+                    value = sext32(wordResult);
+                } else if (f3 === 5) { // DIVUW
+                    wordResult = wordB === 0 ? 0xffffffff :
+                        Math.floor((wordA >>> 0) / (wordB >>> 0));
+                    value = sext32(wordResult);
+                } else if (f3 === 6) { // REMW
+                    if (wordB === 0) wordResult = wordA;
+                    else if (wordA === -2147483648 && wordB === -1) wordResult = 0;
+                    else wordResult = wordA % wordB;
+                    value = sext32(wordResult);
+                } else if (f3 === 7) { // REMUW
+                    wordResult = wordB === 0 ? (wordA >>> 0) :
+                        ((wordA >>> 0) % (wordB >>> 0));
+                    value = sext32(wordResult);
+                } else throw new Error("Illegal M-extension OP-32 funct3");
+            } else if (f7 === 0 && f3 === 0) value = sext32((a.lo + b.lo) | 0);
             else if (f7 === 32 && f3 === 0) value = sext32((a.lo - b.lo) | 0);
             else if (f7 === 0 && f3 === 1) value = sext32(a.lo << (b.lo & 31));
             else if (f7 === 0 && f3 === 5) value = sext32(a.lo >>> (b.lo & 31));
