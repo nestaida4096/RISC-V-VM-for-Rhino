@@ -112,15 +112,18 @@
         var uartName = "serial@" + hex(uartBase);
         var clintName = "clint@" + hex(clintBase);
         var plicName = "plic@" + hex(plicBase);
+        var includeSoc = options.includeSoc !== false;
 
         b.begin("");
         b.u32("#address-cells", 2); b.u32("#size-cells", 2);
         b.string("compatible", "riscv-virtio");
         b.string("model", "Rhino RV64 Linux virtual machine");
-        b.begin("aliases"); b.string("serial0", "/soc/" + uartName); b.end();
+        if (includeSoc) {
+            b.begin("aliases"); b.string("serial0", "/soc/" + uartName); b.end();
+        }
         b.begin("chosen");
-        b.string("bootargs", options.bootargs || "console=ttyS0 earlycon=sbi");
-        b.string("stdout-path", "/soc/" + uartName + ":115200n8");
+        b.string("bootargs", options.bootargs || (includeSoc ? "console=ttyS0 earlycon=sbi" : "" ));
+        if (includeSoc) b.string("stdout-path", "/soc/" + uartName + ":115200n8");
         if (options.initrdStart !== undefined && options.initrdEnd !== undefined) {
             b.u64("linux,initrd-start", options.initrdStart);
             b.u64("linux,initrd-end", options.initrdEnd);
@@ -144,6 +147,7 @@
         b.property("interrupt-controller", []); b.u32("phandle", 2); b.end();
         b.end(); b.end();
 
+        if (includeSoc) {
         b.begin("soc"); b.string("compatible", "simple-bus");
         b.u32("#address-cells", 2); b.u32("#size-cells", 2);
         b.property("ranges", []);
@@ -164,6 +168,7 @@
         b.u32("reg-io-width", 1); b.string("status", "okay");
         b.u32("interrupt-parent", 3); b.u32("interrupts", 10); b.end();
         b.end(); b.end();
+        }
         return b.finish();
     }
 
