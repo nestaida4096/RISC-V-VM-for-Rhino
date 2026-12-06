@@ -55,7 +55,7 @@
         requireObject(source, "root");
 
         source.name = source.name === undefined ? "New virtual machine" : String(source.name);
-        if (!source.name.replace(/^\\s+|\\s+$/g, "")) fail("name must not be empty");
+        if (!source.name.replace(/^\s+|\s+$/g, "")) fail("name must not be empty");
 
         source.architecture = source.architecture || "rv32";
         if (!ARCHITECTURES[source.architecture]) {
