@@ -22,6 +22,11 @@ RV64Sv39.install(vm);
 vm.store64(W.fromUnsigned32(0x2000), W.fromUnsigned32((3 << 10) | 1));
 vm.store64(W.fromUnsigned32(0x3000), W.fromUnsigned32((4 << 10) | 1));
 vm.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32((5 << 10) | 0x1f)); // V,R,W,X,U
+/* VPN[2] must include all nine bits: test low and sign-extended high regions. */
+vm.store64(W.fromUnsigned32(0x2010), W.fromUnsigned32((3 << 10) | 1)); // root VPN[2]=2
+vm.store64(W.fromUnsigned32(0x2ff0), W.fromUnsigned32((3 << 10) | 1)); // root VPN[2]=510
+vm.store64(W.fromUnsigned32(0x3008), W.fromUnsigned32((4 << 10) | 1)); // level-1 VPN[1]=1
+vm.store64(W.fromUnsigned32(0x4008), W.fromUnsigned32((5 << 10) | 0x1f)); // leaf VPN[0]=1
 vm.writeCSR(0x180, W.create(0x80000000, 2));
 
 var va = W.fromUnsigned32(0x4000);
@@ -32,6 +37,15 @@ assertEqual(vm.lastSv39Walk.steps.length, 3, "walk diagnostic records all three 
 assertEqual(vm.lastSv39Walk.leafLevel, 0, "walk diagnostic identifies level-zero leaf");
 assertEqual(W.toHex(vm.lastSv39Walk.physicalAddress), "0x0000000000005000",
     "walk diagnostic records final physical address");
+/* 0x80201048 has VPN[2]=2, VPN[1]=1, VPN[0]=1. */
+var lowHighRegion = vm.translateSv39(W.fromUnsigned32(0x80201048), "fetch");
+assertEqual(W.toHex(lowHighRegion), "0x0000000000005048",
+    "VPN[2] includes low-address bits 31..30");
+/* 0xffffffff80001048 is the canonical high-half alias with VPN[2]=510. */
+var highHalf = vm.translateSv39(W.create(-1, 0x80001048), "fetch");
+assertEqual(W.toHex(highHalf), "0x0000000000005048",
+    "VPN[2] includes high-half bits and sign extension");
+assertEqual(vm.lastSv39Walk.steps[0].level, 2, "high-half walk starts at level two");
 assertEqual((vm.load64(W.fromUnsigned32(0x4020)).lo >>> 6) & 1, 1, "accessed bit set on fetch");
 vm.translateSv39(va, "store");
 assertEqual(vm.lastSv39Walk.outcome, "tlb-hit", "walk diagnostic identifies TLB hit");
