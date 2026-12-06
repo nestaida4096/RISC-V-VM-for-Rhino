@@ -6,6 +6,10 @@ load("src/rv64.js");
 load("src/sv39.js");
 load("src/rv64-elf.js");
 load("src/rv64-fdt.js");
+load("src/rv64-uart16550.js");
+load("src/rv64-clint.js");
+load("src/rv64-plic.js");
+load("src/rv64-platform.js");
 load("src/rv64-linux-machine.js");
 var W=RV64Word;
 function eq(a,b,label){if(a!==b)throw new Error("FAIL "+label+": expected "+b+", got "+a);}
@@ -47,6 +51,10 @@ eq(be32([
     machine.vm.load8(W.add(prepared.dtbAddress,W.fromUnsigned32(3)))
 ],0),0xd00dfeed,"DTB copied at returned address");
 eq(prepared.firmwareHandoffRequired,true,"firmware handoff explicitly required");
+eq(machine.vm.mmioDevices.length,3,"virt platform maps UART, CLINT, and PLIC");
+eq(machine.platform.addresses.uart,0x10000000,"UART platform address");
+eq(machine.platform.addresses.clint,0x02000000,"CLINT platform address");
+eq(machine.platform.addresses.plic,0x0c000000,"PLIC platform address");
 eq(prepared.privilegeAtReturn,3,"image preparation does not fake firmware privilege transition");
 var sentinelAddress=W.add(base,W.fromUnsigned32(0x3000));
 machine.vm.store8(sentinelAddress,0x5a);
