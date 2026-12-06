@@ -75,4 +75,31 @@ fault.pc = W.fromUnsigned32(0x1000);
 fault.run(16);
 assertEqual(fault.regs[2].lo, 4, "load address misaligned cause");
 assertEqual(W.toHex(fault.readCSR(0x343)), "0x0000000000000001", "load fault address mtval");
+
+/* Unsupported CSR accesses must raise illegal-instruction exceptions. */
+var badCsr = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+badCsr.writeCSR(0x305, W.fromUnsigned32(0x1100));
+var unsupportedCsrInstruction = csr(0x340, 0, 2, 1);
+badCsr.store32(W.fromUnsigned32(0x1000), unsupportedCsrInstruction);
+badCsr.store32(W.fromUnsigned32(0x1100), csr(0x342, 0, 2, 2));
+badCsr.store32(W.fromUnsigned32(0x1104), csr(0x343, 0, 2, 3));
+badCsr.store32(W.fromUnsigned32(0x1108), 0x00100073);
+badCsr.pc = W.fromUnsigned32(0x1000);
+badCsr.run(16);
+assertEqual(badCsr.regs[2].lo, 2, "unsupported CSR illegal-instruction cause");
+assertEqual(W.toHex(badCsr.readCSR(0x343)), W.toHex(W.fromUnsigned32(unsupportedCsrInstruction)),
+    "unsupported CSR mtval instruction");
+
+/* Instruction fetch access faults must enter the machine trap handler. */
+var fetchFault = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+fetchFault.writeCSR(0x305, W.fromUnsigned32(0x1100));
+fetchFault.store32(W.fromUnsigned32(0x1100), csr(0x342, 0, 2, 4));
+fetchFault.store32(W.fromUnsigned32(0x1104), csr(0x343, 0, 2, 5));
+fetchFault.store32(W.fromUnsigned32(0x1108), 0x00100073);
+fetchFault.pc = W.fromUnsigned32(0x4000);
+fetchFault.run(16);
+assertEqual(fetchFault.regs[4].lo, 1, "instruction access fault cause");
+assertEqual(W.toHex(fetchFault.readCSR(0x343)), "0x0000000000004000",
+    "instruction access fault mtval");
+
 print("PASS: RV64 CSR operations, ECALL delegation, MRET/SRET, and synchronous exception traps");
