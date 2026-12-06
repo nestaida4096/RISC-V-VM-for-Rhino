@@ -444,9 +444,9 @@
         case 0x73:
             if (f3 === 0) {
                 if ((ins & 0xfe007fff) === 0x12000073) {
-                    if (this.privilege === 0) throw new Error("SFENCE.VMA requires S-mode or M-mode");
+                    if (this.privilege === 0) throw new Error("Illegal SFENCE.VMA: requires S-mode or M-mode");
                     if (this.privilege === 1 && ((this.csrs[0x300].lo >>> 20) & 1)) {
-                        throw new Error("SFENCE.VMA blocked by mstatus.TVM");
+                        throw new Error("Illegal SFENCE.VMA: blocked by mstatus.TVM");
                     }
                     this.flushTLB();
                     value = null;
