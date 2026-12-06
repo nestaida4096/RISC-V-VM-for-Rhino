@@ -143,6 +143,47 @@ if (typeof vm.sfenceVMA === "function") {
         return result;
     };
 }
+var virtualFetchEvents = [];
+var trapEntryEvents = [];
+var originalTranslateAddress = vm._translateAddress;
+vm._translateAddress = function (address, access) {
+    var isHigh = address && (address.hi >>> 0) >= 0x80000000;
+    if (isHigh && access === "fetch" && virtualFetchEvents.length < 32) {
+        var event = {
+            pc: W.create(vm.pc.hi, vm.pc.lo),
+            address: W.create(address.hi, address.lo),
+            access: access
+        };
+        virtualFetchEvents.push(event);
+        try {
+            var translated = originalTranslateAddress.call(vm, address, access);
+            event.translated = W.create(translated.hi, translated.lo);
+            event.walk = vm.lastSv39Walk;
+            return translated;
+        } catch (error) {
+            event.error = String(error && error.message || error);
+            event.walk = vm.lastSv39Walk;
+            throw error;
+        }
+    }
+    return originalTranslateAddress.call(vm, address, access);
+};
+var originalEnterTrap = vm._enterTrap;
+vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
+    if (trapEntryEvents.length < 32 && faultPC &&
+        (faultPC.hi >>> 0) >= 0x80000000) {
+        trapEntryEvents.push({
+            cause: cause,
+            value: value && value.hi !== undefined ?
+                W.create(value.hi, value.lo) : value,
+            faultPC: W.create(faultPC.hi, faultPC.lo),
+            currentPC: W.create(vm.pc.hi, vm.pc.lo),
+            satp: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
+                (vm.csrs[0x180] || W.create(0, 0)).lo)
+        });
+    }
+    return originalEnterTrap.call(vm, cause, value, faultPC, isInterrupt);
+};
 var originalLoad64 = vm.load64;
 ["store8", "store16", "store32"].forEach(function (name) {
     var original = vm[name];
@@ -270,6 +311,29 @@ if (fault) {
         " satp=" + wordHex(vm.csrs[0x180]));
     printWalk(fault.trace);
 
+print("High virtual fetches=" + virtualFetchEvents.length);
+for (var fetchIndex = 0; fetchIndex < virtualFetchEvents.length; fetchIndex++) {
+    var fetchEvent = virtualFetchEvents[fetchIndex];
+    print("  fetch pc=" + wordHex(fetchEvent.pc) +
+        " address=" + wordHex(fetchEvent.address) +
+        " access=" + fetchEvent.access +
+        (fetchEvent.translated ? " PA=" + wordHex(fetchEvent.translated) : "") +
+        (fetchEvent.error ? " error=" + fetchEvent.error : ""));
+    if (fetchEvent.walk) {
+        print("    walkVA=" + wordHex(fetchEvent.walk.virtualAddress) +
+            " outcome=" + fetchEvent.walk.outcome +
+            " failedLevel=" + fetchEvent.walk.failedLevel);
+    }
+}
+print("High-PC trap entries=" + trapEntryEvents.length);
+for (var trapEntryIndex = 0; trapEntryIndex < trapEntryEvents.length; trapEntryIndex++) {
+    var trapEntry = trapEntryEvents[trapEntryIndex];
+    print("  trap cause=" + trapEntry.cause +
+        " value=" + wordHex(trapEntry.value) +
+        " faultPC=" + wordHex(trapEntry.faultPC) +
+        " currentPC=" + wordHex(trapEntry.currentPC) +
+        " satp=" + wordHex(trapEntry.satp));
+}
 print("SATP writes=" + satpEvents.length);
 for (var satpIndex = 0; satpIndex < satpEvents.length; satpIndex++) {
     var satpEvent = satpEvents[satpIndex];
