@@ -190,7 +190,8 @@ instructionFence.writeCSR(0x300, W.fromUnsigned32(1 << 18));
 instructionFence.translateSv39(cachedVa, "load");
 instructionFence.regs[1] = cachedVa;
 instructionFence.regs[2] = W.fromUnsigned32(0);
-instructionFence.loadProgram([0x12000073 | (1 << 15) | (2 << 20)]);
+instructionFence.store32(W.fromUnsigned32(0x5000), 0x12000073 | (1 << 15) | (2 << 20));
+instructionFence.pc = W.fromUnsigned32(0x4000);
 instructionFence.step();
 eq(instructionFence.getTLBEntryCount(), 0, "decoded SFENCE.VMA uses VA and ASID operands");
 
