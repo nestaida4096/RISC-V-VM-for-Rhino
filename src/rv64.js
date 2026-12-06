@@ -292,7 +292,7 @@
     };
     RV64VM.prototype._hasCSR = function (number) {
         return number === 0x100 || number === 0x104 || number === 0x105 || number === 0x106 ||
-            number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
+            number === 0x140 || number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
             number === 0x300 || number === 0x301 || number === 0x302 || number === 0x303 || number === 0x304 ||
             number === 0x305 || number === 0x306 || number === 0x30a || number === 0x320 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
             number === 0x344 ||
