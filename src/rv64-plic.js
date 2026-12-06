@@ -22,7 +22,7 @@ function create(options){
   var ctx,src,base;
   if(width!==4||(off&3))return 0;
   if(off<0x1000){src=off>>>2;return priority[src]||0;}
-  if(off>=0x1000&&off<0x1080)return 0;
+  if(off===0x1000){var pendingBits=0,k;for(k=1;k<=n;k++)if(pending[k])pendingBits|=(1<<k);return pendingBits|0;}
   if(off>=0x2000&&off<0x2100){
    ctx=Math.floor((off-0x2000)/0x80);base=off-0x2000-ctx*0x80;
    if(ctx>1)return 0;
