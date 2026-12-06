@@ -90,9 +90,29 @@ var maxSteps = 10000000;
 var firstIllegal = null;
 var firstTrap = null;
 var executionFault = null;
+var trapEvents = [];
+var trapCauseCounts = {};
+var lastTrapEvent = null;
 var steps = 0;
 var handedOff = false;
-var beforePc, beforeCause, afterCause, ins16, rawInstruction;
+var beforePc, ins16, rawInstruction, beforeTrapCount, trap, trapCause;
+function registerHex(index) {
+    var value=vm.regs[index]||W.create(0,0);
+    return W.toHex(value);
+}
+function formatTrapEvent(event) {
+    return "step="+event.step+
+        " pc="+W.toHex(event.pc)+
+        " insn=0x"+(event.instruction>>>0).toString(16)+
+        " cause="+event.cause+
+        " mepc="+W.toHex(event.mepc)+
+        " mtval="+W.toHex(event.mtval)+
+        " s1="+W.toHex(event.s1)+
+        " sp="+W.toHex(event.sp)+
+        " s0="+W.toHex(event.s0)+
+        " ra="+W.toHex(event.ra)+
+        " trapPC="+W.toHex(event.trapPC);
+}
 for (steps=0; steps<maxSteps; steps++) {
     if (vm.privilege===1 && sameAddress(vm.pc,nextStage)) {
         handedOff=true;
@@ -104,8 +124,6 @@ for (steps=0; steps<maxSteps; steps++) {
         executionFault="PC left guest RAM before firmware handoff: "+W.toHex(beforePc);
         break;
     }
-    beforeCause=W.create((vm.csrs[0x342]||W.create(0,0)).hi,
-        (vm.csrs[0x342]||W.create(0,0)).lo);
     try {
         ins16=vm.load16(beforePc);
     } catch (fetchError) {
@@ -113,16 +131,36 @@ for (steps=0; steps<maxSteps; steps++) {
         break;
     }
     rawInstruction=(ins16&3)===3 ? vm.load32(beforePc) : ins16;
+    beforeTrapCount=vm.trapCount||0;
     vm.step();
-    afterCause=vm.csrs[0x342]||W.create(0,0);
-    if (!firstTrap && !W.equal(afterCause,beforeCause)) {
-        firstTrap={pc:beforePc,cause:afterCause,mepc:vm.csrs[0x341]||W.create(0,0),
-            mtval:vm.csrs[0x343]||W.create(0,0),instruction:rawInstruction};
-    }
-    if (!firstIllegal && (afterCause.lo>>>0)===2 &&
-        W.equal(vm.csrs[0x341]||W.create(0,0),beforePc) &&
-        !W.equal(afterCause,beforeCause)) {
-        firstIllegal={pc:beforePc,instruction:rawInstruction};
+    if ((vm.trapCount||0)>beforeTrapCount && vm.lastTrap) {
+        trap=vm.lastTrap;
+        trapCause=trap.cause;
+        var delegated=!!trap.delegated;
+        var event={
+            step:steps,
+            pc:beforePc,
+            instruction:rawInstruction,
+            cause:trapCause,
+            mepc:vm.csrs[delegated?0x141:0x341]||W.create(0,0),
+            mtval:vm.csrs[delegated?0x143:0x343]||W.create(0,0),
+            s1:W.create(vm.regs[9].hi,vm.regs[9].lo),
+            sp:W.create(vm.regs[2].hi,vm.regs[2].lo),
+            s0:W.create(vm.regs[8].hi,vm.regs[8].lo),
+            ra:W.create(vm.regs[1].hi,vm.regs[1].lo),
+            trapPC:W.create(vm.pc.hi,vm.pc.lo),
+            from:trap.from,
+            to:trap.to,
+            trapCount:vm.trapCount
+        };
+        trapEvents.push(event);
+        if (trapEvents.length>16) trapEvents.shift();
+        trapCauseCounts[trapCause]=(trapCauseCounts[trapCause]||0)+1;
+        lastTrapEvent=event;
+        if (!firstTrap) firstTrap=event;
+        if (!firstIllegal && trapCause===2 && W.equal(event.mepc,beforePc)) {
+            firstIllegal={pc:beforePc,instruction:rawInstruction};
+        }
     }
     if (vm.privilege===1 && sameAddress(vm.pc,nextStage)) {
         handedOff=true;
@@ -146,17 +184,19 @@ if (handedOff) {
     print("PASS: upstream OpenSBI FW_JUMP initialized the RV64 virt platform and handed off to S-mode");
 } else {
     var details=firstTrap ?
-        ("first trap pc="+W.toHex(firstTrap.pc)+
-         " instruction=0x"+(firstTrap.instruction>>>0).toString(16)+
-         " mcause="+W.toHex(firstTrap.cause)+
-         " mepc="+W.toHex(firstTrap.mepc)+
-         " mtval="+W.toHex(firstTrap.mtval)) : "no trap recorded";
+        ("first trap "+formatTrapEvent(firstTrap)) : "no trap recorded";
     var illegal=firstIllegal ?
         ("first illegal instruction pc="+W.toHex(firstIllegal.pc)+
          " instruction=0x"+(firstIllegal.instruction>>>0).toString(16)) :
         "no illegal instruction recorded";
+    var recentTraps=[], ti;
+    for (ti=0;ti<trapEvents.length;ti++) recentTraps.push(formatTrapEvent(trapEvents[ti]));
     throw new Error("OpenSBI did not hand off within "+maxSteps+
-        " steps; "+details+"; "+illegal+
+        " steps; trapCount="+(vm.trapCount||0)+
+        " trapCauseCounts="+JSON.stringify(trapCauseCounts)+
+        "; "+details+"; "+illegal+
+        "; recent traps=["+recentTraps.join(" | ")+"]"+
+        "; last trap="+(lastTrapEvent?formatTrapEvent(lastTrapEvent):"none")+
         "; execution fault="+(executionFault||"none")+
         "; current "+describeTrap(vm,vm.pc)+
         "; UART tail="+vm.output.substring(Math.max(0,vm.output.length-500)));
