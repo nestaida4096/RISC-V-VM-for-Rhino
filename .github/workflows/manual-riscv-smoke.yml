@@ -1,0 +1,128 @@
+name: Manual RV32/RV64 smoke tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_scope:
+        description: "Test set to execute"
+        required: true
+        type: choice
+        default: all-smoke
+        options:
+          - all-smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-riscv-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke-tests:
+    name: GraalJS smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Create log directory
+        shell: bash
+        run: mkdir -p logs
+
+      - name: Set up GraalVM Community 23.1.2
+        uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: graalvm-community
+          version: "23.1.2"
+          java-version: "17"
+          components: "js"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run smoke tests
+        id: tests
+        shell: bash
+        run: |
+          set -uo pipefail
+          log_file="logs/manual-smoke-tests.log"
+          failed=0
+          passed=0
+          skipped=0
+
+          {
+            echo "=== Environment ==="
+            date -u
+            java -version
+            js --version
+            echo "Branch: ${GITHUB_REF}"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "Test scope: ${{ inputs.test_scope }}"
+            echo
+
+            for test in tests/*-smoke.js; do
+              [ -f "$test" ] || continue
+
+              case "$test" in
+                tests/rv64-opensbi-upstream-smoke.js|tests/rv64-linux-opensbi-integration-smoke.js)
+                  echo "SKIP $test (requires separately built upstream OpenSBI artifact)"
+                  skipped=$((skipped + 1))
+                  continue
+                  ;;
+              esac
+
+              echo "===== START $test ====="
+              if js --polyglot --experimental-options --js.nashorn-compat "$test"; then
+                echo "===== PASS $test ====="
+                passed=$((passed + 1))
+              else
+                status=$?
+                echo "===== FAIL $test (exit=$status) ====="
+                failed=$((failed + 1))
+              fi
+              echo
+            done
+
+            echo "===== SUMMARY ====="
+            echo "Passed: $passed"
+            echo "Failed: $failed"
+            echo "Skipped: $skipped"
+            echo "Completed: $(date -u --iso-8601=seconds)"
+          } 2>&1 | tee "$log_file"
+
+          test_status=${PIPESTATUS[0]}
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          echo "skipped=$skipped" >> "$GITHUB_OUTPUT"
+
+          if [ "$test_status" -ne 0 ] || [ "$failed" -ne 0 ]; then
+            echo "::error::One or more smoke tests failed. See logs/manual-smoke-tests.log and the uploaded log artifact."
+            exit 1
+          fi
+
+      - name: Write run summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Manual RV32/RV64 smoke tests"
+            echo
+            echo "- Branch: \`${GITHUB_REF}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Passed: ${{ steps.tests.outputs.passed || 'not available' }}"
+            echo "- Failed: ${{ steps.tests.outputs.failed || 'not available' }}"
+            echo "- Skipped: ${{ steps.tests.outputs.skipped || 'not available' }}"
+            echo
+            echo "Detailed output is retained in the workflow log and the uploaded artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manual-smoke-logs-${{ github.run_id }}
+          path: logs/
+          if-no-files-found: warn
+          retention-days: 7
