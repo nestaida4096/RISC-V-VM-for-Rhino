@@ -654,18 +654,21 @@
         }
         var pc = this.pc;
         var ins, rawInstruction, instructionLength = 4, firstHalf, decoded;
+        var fetchAddress = pc;
         try {
             if ((pc.lo & 1) !== 0) {
                 this._enterTrap(0, pc, pc);
                 this.steps++;
                 return true;
             }
-            firstHalf = this._loadVirtual16(pc);
+            fetchAddress = pc;
+            firstHalf = this._loadVirtual16(fetchAddress);
             if ((firstHalf & 3) !== 3) {
                 instructionLength = 2;
                 rawInstruction = firstHalf;
             } else {
-                rawInstruction = firstHalf | (this._loadVirtual16(W.add(pc, W.fromUnsigned32(2))) << 16);
+                fetchAddress = W.add(pc, W.fromUnsigned32(2));
+                rawInstruction = firstHalf | (this._loadVirtual16(fetchAddress) << 16);
             }
             var decodeSlot, decodeEntry;
             if (this._decodeCacheEnabled) {
@@ -729,7 +732,7 @@
                     fetchError.rv64FaultAddress || pc, pc);
             } else {
                 if (fetchText.indexOf("RAM access") < 0 && fetchText.indexOf("physical address") < 0) throw fetchError;
-                this._enterTrap(1, pc, pc);
+                this._enterTrap(1, fetchAddress, pc);
             }
             this.steps++;
             return true;
