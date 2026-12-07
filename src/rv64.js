@@ -361,6 +361,11 @@
             if (this.flushTLB) this.flushTLB();
             return;
         }
+        if (number === 0x303) {
+            /* This profile implements only delegatable supervisor interrupts: SSIP, STIP, SEIP. */
+            this._setCSR(0x303, W.and(value, W.fromUnsigned32((1 << 1) | (1 << 5) | (1 << 9))));
+            return;
+        }
         if (number === 0x100) {
             var status = this.csrs[0x300] || W.create(0x0000000a, 0);
             this._setCSR(0x300, W.create(status.hi,
