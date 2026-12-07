@@ -43,14 +43,11 @@ fi
 
 # OpenSBI v1.5.1 predates GCC's C23 default. Its bool typedef is invalid in
 # C23, so explicitly compile its C sources as GNU C11 on newer toolchains.
-if ! grep -qE '^CFLAGS[[:space:]]*\+=[[:space:]]*-std=gnu11([[:space:]]|$)' "$SOURCE_DIR/Makefile"; then
-    if ! grep -qE '^CFLAGS[[:space:]]*=' "$SOURCE_DIR/Makefile"; then
-        echo "ERROR: could not locate the OpenSBI CFLAGS definition for the GNU C11 compatibility setting." >&2
-        exit 1
-    fi
-    sed -i -E '/^CFLAGS[[:space:]]*=/a CFLAGS += -std=gnu11' "$SOURCE_DIR/Makefile"
+# Append the setting instead of matching Makefile formatting: upstream uses
+# tab-aligned assignments, and the build must remain robust to whitespace.
+if ! grep -qE '^[[:space:]]*CFLAGS[[:space:]]*\+=[[:space:]]*-std=gnu11([[:space:]]|$)' "$SOURCE_DIR/Makefile"; then
+    printf '\nCFLAGS += -std=gnu11\n' >> "$SOURCE_DIR/Makefile"
 fi
-
 echo "Building OpenSBI $OPEN_SBI_TAG for RV64IMAC (no F/D extensions)"
 make -C "$SOURCE_DIR" \
     O="$BUILD_DIR" \
