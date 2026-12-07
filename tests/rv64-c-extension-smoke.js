@@ -118,6 +118,25 @@ put16(vm, 0x1000, 0x9002); // C.EBREAK
 vm.step();
 eq(vm.readCSR(0x342).lo, 3, "C.EBREAK breakpoint trap");
 
+/* Standard RV64C HINT encodings execute as no-ops, not illegal instructions. */
+var hintEncodings = [
+    0x4005, // C.LI x0,1
+    0x6005, // C.LUI x0,1
+    0x0006, // C.SLLI x0,1
+    0x8006, // C.MV x0,x1
+    0x9006  // C.ADD x0,x1
+];
+var hintIndex;
+for (hintIndex = 0; hintIndex < hintEncodings.length; hintIndex++) {
+    vm = makeVm();
+    put16(vm, 0x1000, hintEncodings[hintIndex]);
+    vm.regs[1] = W.fromUnsigned32(7);
+    vm.step();
+    eq(vm.pc.lo, 0x1002, "RVC HINT advances PC by 2: " + hintEncodings[hintIndex].toString(16));
+    eq(vm.readCSR(0x342).lo, 0, "RVC HINT does not raise illegal-instruction trap: " +
+        hintEncodings[hintIndex].toString(16));
+}
+
 /* Reserved compressed encodings trap as illegal instructions with raw mtval. */
 vm = makeVm();
 put16(vm, 0x1000, 0x0000);
