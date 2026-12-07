@@ -27,36 +27,41 @@ jobs:
             binutils-riscv64-linux-gnu libelf-dev libssl-dev \
             python3 device-tree-compiler xz-utils
 
-      - name: Set up GraalVM JDK
-        uses: graalvm/setup-graalvm@v1
-        with:
-          distribution: graalvm-community
-          java-version: '17'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install GraalJS component with network retry
+      - name: Install GraalJS Community standalone runtime
         shell: bash
         run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5; do
-            echo "Installing GraalJS (attempt ${attempt}/5)"
-            if "${GRAALVM_HOME}/bin/gu" --non-interactive install --no-progress js; then
-              break
-            fi
-            if [ "${attempt}" -eq 5 ]; then
-              echo "GraalJS installation failed after 5 attempts."
-              exit 1
-            fi
-            sleep 15
-          done
-          "${GRAALVM_HOME}/bin/gu" list
+          set -Eeuo pipefail
+          version="23.1.2"
+          archive="graaljs-community-${version}-linux-amd64.tar.gz"
+          base_url="https://github.com/oracle/graaljs/releases/download/graal-${version}"
+          mkdir -p "${RUNNER_TEMP}/graaljs"
+          curl --fail --location --retry 3 --retry-all-errors \
+            "${base_url}/${archive}" -o "${RUNNER_TEMP}/${archive}"
+          curl --fail --location --retry 3 --retry-all-errors \
+            "${base_url}/${archive}.sha256" -o "${RUNNER_TEMP}/${archive}.sha256"
+          expected="$(tr -d '[:space:]' < "${RUNNER_TEMP}/${archive}.sha256")"
+          actual="$(sha256sum "${RUNNER_TEMP}/${archive}" | cut -d ' ' -f 1)"
+          test "${actual}" = "${expected}" || {
+            echo "::error::GraalJS archive SHA-256 verification failed"
+            exit 1
+          }
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/graaljs"
+          js_bin="$(find "${RUNNER_TEMP}/graaljs" -type f -path '*/bin/js' -print -quit)"
+          test -n "${js_bin}" || {
+            echo "::error::GraalJS js launcher was not found in the verified archive"
+            find "${RUNNER_TEMP}/graaljs" -maxdepth 4 -type f -print
+            exit 1
+          }
+          echo "JS_BIN=${js_bin}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${js_bin}")" >> "${GITHUB_PATH}"
+          "${js_bin}" --version
 
       - name: Verify toolchains
         run: |
           riscv64-linux-gnu-gcc --version
           java -version
-          command -v js
-          js --version
+          test -x "${JS_BIN}"
+          "${JS_BIN}" --version
 
       - name: Run RV64 regression suite
         shell: bash
@@ -78,7 +83,7 @@ jobs:
           for test_file in "${tests[@]}"; do
             echo "::group::${test_file}"
             log_file="test-results/${test_file%.js}.log"
-            if js "tests/${test_file}" >"$log_file" 2>&1; then
+            if "${JS_BIN}" "tests/${test_file}" >"$log_file" 2>&1; then
               cat "$log_file"
               echo "PASS: ${test_file}"
             else
@@ -112,7 +117,7 @@ jobs:
           mkdir -p test-results
           set +e
           timeout --signal=TERM --kill-after=30s 40m \
-            js tests/rv64-linux-real-boot-diagnostic.js \
+            "${JS_BIN}" tests/rv64-linux-real-boot-diagnostic.js \
             > test-results/rv64-linux-real-boot-diagnostic.log 2>&1
           status=$?
           set -e
