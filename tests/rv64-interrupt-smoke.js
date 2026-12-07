@@ -39,6 +39,26 @@ assertEqual(interruptEnableMask.readCSR(0x304).hi, 0,
 assertEqual(interruptEnableMask.readCSR(0x304).lo, 0xaaa,
     "MIE supports the six implemented interrupt sources");
 
+/* MIP hardware-pending fields are read-only; SSIP and software SEIP remain writable. */
+var mipAccess = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+mipAccess.setInterrupt(7, true);
+mipAccess.setInterrupt(11, true);
+mipAccess.writeCSR(0x344, W.create(-1, -1));
+assertEqual(mipAccess.readCSR(0x344).hi, 0,
+    "MIP upper unimplemented bits remain zero");
+assertEqual(mipAccess.readCSR(0x344).lo, 0xaaa,
+    "MIP combines writable SSIP/SEIP with hardware MTIP/MEIP");
+mipAccess.writeCSR(0x344, W.fromUnsigned32(0));
+assertEqual(mipAccess.readCSR(0x344).lo, (1 << 7) | (1 << 11),
+    "MIP writes cannot clear hardware-pending interrupts");
+
+/* SIP writes are limited to delegated software-writable SSIP and SEIP fields. */
+var sipAccess = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+sipAccess.writeCSR(0x303, W.fromUnsigned32(0x222));
+sipAccess.writeCSR(0x144, W.fromUnsigned32(0x222));
+assertEqual(sipAccess.readCSR(0x144).lo, 0x202,
+    "SIP writes SSIP and SEIP but cannot set read-only STIP");
+
 /* M-mode external interrupt: MIE, mie.MEIE and mip.MEIP are all required. */
 var machine = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 machine.writeCSR(0x305, W.fromUnsigned32(0x1100));
