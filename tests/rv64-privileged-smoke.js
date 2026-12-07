@@ -79,6 +79,17 @@ assertEqual(sv.regs[6].lo, 0x1004, "SRET return PC");
 assertEqual(sv.privilege, 0, "SRET restores U-mode from SPP");
 assertEqual(sv.lastTrap.delegated, true, "medeleg routing");
 
+/* Trap-vector MODE and EPC low bits obey their WARL encodings. */
+var warl = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+warl.writeCSR(0x305, W.fromUnsigned32(0x1103));
+warl.writeCSR(0x105, W.fromUnsigned32(0x1202));
+warl.writeCSR(0x341, W.fromUnsigned32(0x1005));
+warl.writeCSR(0x141, W.fromUnsigned32(0x1007));
+assertEqual(W.toHex(warl.readCSR(0x305)), "0x0000000000001100", "mtvec reserved MODE coerces to Direct");
+assertEqual(W.toHex(warl.readCSR(0x105)), "0x0000000000001200", "stvec reserved MODE coerces to Direct");
+assertEqual(W.toHex(warl.readCSR(0x341)), "0x0000000000001004", "mepc bit zero is hardwired zero");
+assertEqual(W.toHex(warl.readCSR(0x141)), "0x0000000000001006", "sepc bit zero is hardwired zero");
+
 /* MRET returning below M-mode must clear MPRV. */
 var mretMprv = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 mretMprv.writeCSR(0x300, W.fromUnsigned32((1 << 17) | (1 << 11)));
