@@ -421,7 +421,7 @@ function traceKernelSetup() {
         root510: vm.load64(W.fromUnsigned32(0x81725ff0))
     });
 }
-var maxSteps = 12000000;
+var maxSteps = 24000000;
 var steps = 0;
 var postFaultSteps = 0;
 var handedOff = false;
@@ -535,6 +535,7 @@ for (steps = 0; steps < maxSteps; steps++) {
     var sbiCallBefore = privilegeBeforeStep === 1 &&
         instructionBeforeStep === 0x00000073 ? {
             pc: pcBeforeStep,
+            step: steps,
             privilege: privilegeBeforeStep,
             registers: snapshotSbiRegisters()
         } : null;
@@ -663,6 +664,7 @@ for (var sbiIndex = 0; sbiIndex < sbiCallEvents.length; sbiIndex++) {
     var sbiRegs = sbiEvent.registers;
     var sbiReturned = sbiEvent.returned;
     print("  SBI#" + sbiIndex +
+        " step=" + sbiCallEvents[sbiIndex].step +
         " PC=" + wordHex(sbiEvent.pc) +
         " ext(a7)=" + wordHex(sbiRegs.a7) +
         " fid(a6)=" + wordHex(sbiRegs.a6) +
