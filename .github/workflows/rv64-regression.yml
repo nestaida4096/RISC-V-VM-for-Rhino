@@ -157,6 +157,8 @@ jobs:
           cp dist/opensbi/build-info.txt test-results/build-info/opensbi.txt 2>/dev/null || true
           cp dist/rv64-linux/build-info.txt test-results/build-info/rv64-linux.txt 2>/dev/null || true
           cp .build-rv64-linux/linux-6.12.1/.config test-results/build-info/linux-kernel.config 2>/dev/null || true
+          cp .build-rv64-linux/linux-6.12.1/System.map test-results/build-info/linux-System.map 2>/dev/null || true
+          test -s test-results/build-info/linux-System.map || echo "::warning::Linux System.map was not produced"
 
       - name: Upload diagnostic and regression artifacts
         if: always()
