@@ -1064,7 +1064,12 @@
                 trapCause = instructionError.rv64TrapCause;
                 trapValue = instructionError.rv64FaultAddress || address || W.create(0, 0);
             } else if (errorText.indexOf("RAM access") >= 0 || errorText.indexOf("physical address") >= 0) {
-                trapCause = (opcode === 0x23 || opcode === 0x2f) ? 7 : (opcode === 0x03 ? 5 : 1);
+                if (opcode === 0x2f) {
+                    /* LR faults are load access faults; SC and AMO faults are store/AMO faults. */
+                    trapCause = atomicFunct5 === 2 ? 5 : 7;
+                } else {
+                    trapCause = opcode === 0x23 ? 7 : (opcode === 0x03 ? 5 : 1);
+                }
                 trapValue = address || W.create(0, 0);
             } else if (errorText.indexOf("instruction address misaligned") >= 0) {
                 trapCause = 0;
