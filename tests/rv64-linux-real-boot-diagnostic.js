@@ -407,12 +407,18 @@ function traceKernelSetup() {
 }
 var maxSteps = 12000000;
 var steps = 0;
+var postFaultSteps = 0;
 var handedOff = false;
 var fault = null;
 var trapCounts = {};
 var openSbiTrapEvents = [];
 var beforeTrapCount, trap;
 for (steps = 0; steps < maxSteps; steps++) {
+    /* The first S-mode page fault may be the intentional low-to-high
+     * virtual-address transition. Execute 64 more instructions to observe
+     * whether the high-address trap vector is mapped and resumes. */
+    if (fault && postFaultSteps >= 64) break;
+    if (fault) postFaultSteps++;
     if (vm.privilege === 1 && W.equal(vm.pc, bootInfo.kernelEntry)) handedOff = true;
     beforeTrapCount = vm.trapCount || 0;
     var pcBeforeStep = W.create(vm.pc.hi, vm.pc.lo);
@@ -469,11 +475,13 @@ for (steps = 0; steps < maxSteps; steps++) {
                 pc: W.create(vm.pc.hi, vm.pc.lo),
                 trace: vm.lastSv39Walk
             };
-            break;
+            /* Do not stop at the first page fault: stvec may redirect to the
+             * high-half alias and allow Linux to continue its MMU transition. */
         }
     }
 }
 print("steps=" + steps +
+    " postFaultSteps=" + postFaultSteps +
     " handedOff=" + handedOff +
     " privilege=" + vm.privilege +
     " pc=" + wordHex(vm.pc) +
