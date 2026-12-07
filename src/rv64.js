@@ -92,7 +92,7 @@
             imm = sx((bits(c, 12, 1) << 5) | bits(c, 2, 5), 6);
             if (f3 === 0) return encI(0x13, rd, 0, rd, imm);
             if (f3 === 1) return rd ? encI(0x1b, rd, 0, rd, imm) : null;
-            if (f3 === 2) return rd ? encI(0x13, rd, 0, 0, imm) : null;
+            if (f3 === 2) return rd ? encI(0x13, rd, 0, 0, imm) : encI(0x13, 0, 0, 0, 0);
             if (f3 === 3) {
                 if (rd === 2) {
                     imm = sx((bits(c, 12, 1) << 9) | (bits(c, 3, 2) << 7) |
@@ -100,7 +100,8 @@
                         (bits(c, 6, 1) << 4), 10);
                     return imm ? encI(0x13, 2, 0, 2, imm) : null;
                 }
-                if (rd === 0 || rd === 2 || imm === 0) return null;
+                if (rd === 0) return encI(0x13, 0, 0, 0, 0);
+                if (rd === 2 || imm === 0) return null;
                 return encU(0x37, rd, imm << 12);
             }
             if (f3 === 4) {
@@ -139,7 +140,7 @@
         if (q === 2) {
             if (f3 === 0) {
                 shamt = (bits(c, 12, 1) << 5) | bits(c, 2, 5);
-                return rd ? encI(0x13, rd, 1, rd, shamt) : null;
+                return rd ? encI(0x13, rd, 1, rd, shamt) : encI(0x13, 0, 0, 0, 0);
             }
             if (f3 === 2 || f3 === 3) {
                 if (!rd) return null;
@@ -151,13 +152,13 @@
             if (f3 === 4) {
                 if (!bits(c, 12, 1)) {
                     if (!rs2) return rd ? encI(0x67, 0, 0, rd, 0) : null;
-                    return rd ? encR(0x33, rd, 0, 0, rs2, 0) : null;
+                    return encR(0x33, rd, 0, 0, rs2, 0);
                 }
                 if (!rs2) {
                     if (!rd) return 0x00100073;
                     return encI(0x67, 1, 0, rd, 0);
                 }
-                return rd ? encR(0x33, rd, 0, rd, rs2, 0) : null;
+                return encR(0x33, rd, 0, rd, rs2, 0);
             }
             if (f3 === 6 || f3 === 7) {
                 imm = f3 === 6 ?
