@@ -79,6 +79,39 @@ assertEqual(sv.regs[6].lo, 0x1004, "SRET return PC");
 assertEqual(sv.privilege, 0, "SRET restores U-mode from SPP");
 assertEqual(sv.lastTrap.delegated, true, "medeleg routing");
 
+/* MRET returning below M-mode must clear MPRV. */
+var mretMprv = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+mretMprv.writeCSR(0x300, W.fromUnsigned32((1 << 17) | (1 << 11)));
+mretMprv.writeCSR(0x341, W.fromUnsigned32(0x1004));
+mretMprv.store32(W.fromUnsigned32(0x1000), 0x30200073);
+mretMprv.pc = W.fromUnsigned32(0x1000);
+mretMprv.step();
+assertEqual(mretMprv.privilege, 1, "MRET restores S-mode");
+assertEqual((mretMprv.readCSR(0x300).lo >>> 17) & 1, 0, "MRET clears MPRV when returning below M-mode");
+
+/* SRET returning to U-mode must clear MPRV. */
+var sretMprv = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+sretMprv.writeCSR(0x300, W.fromUnsigned32(1 << 17));
+sretMprv.writeCSR(0x141, W.fromUnsigned32(0x1004));
+sretMprv.store32(W.fromUnsigned32(0x1000), 0x10200073);
+sretMprv.pc = W.fromUnsigned32(0x1000);
+sretMprv.step();
+assertEqual(sretMprv.privilege, 0, "SRET restores U-mode");
+assertEqual((sretMprv.readCSR(0x300).lo >>> 17) & 1, 0, "SRET clears MPRV when returning below M-mode");
+
+/* TSR blocks SRET only when SRET is executed in S-mode. */
+var tsr = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+tsr.writeCSR(0x300, W.fromUnsigned32(1 << 22));
+tsr.writeCSR(0x305, W.fromUnsigned32(0x1100));
+tsr.store32(W.fromUnsigned32(0x1000), 0x10200073);
+tsr.store32(W.fromUnsigned32(0x1100), csr(0x342, 0, 2, 2));
+tsr.store32(W.fromUnsigned32(0x1104), csr(0x343, 0, 2, 3));
+tsr.store32(W.fromUnsigned32(0x1108), 0x00100073);
+tsr.pc = W.fromUnsigned32(0x1000);
+tsr.run(3);
+assertEqual(tsr.regs[2].lo, 2, "TSR-blocked SRET raises illegal-instruction exception");
+assertEqual(W.toHex(tsr.readCSR(0x343)), "0x0000000010200073", "TSR-blocked SRET mtval");
+
 /* A misaligned LD must enter the load-address-misaligned exception handler. */
 var fault = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 fault.writeCSR(0x305, W.fromUnsigned32(0x1300));
