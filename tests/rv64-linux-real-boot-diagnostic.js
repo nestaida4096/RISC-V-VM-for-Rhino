@@ -496,7 +496,9 @@ for (steps = 0; steps < maxSteps; steps++) {
     if ((pcBeforeStep.hi >>> 0) === 0xffffffff &&
         (pcBeforeStep.lo >>> 0) === 0x8097cde8 &&
         instructionBeforeStep === 0xf6d2eee3) {
+        memsetLoopTrace.hits++;
         var memsetState = {
+            hit: memsetLoopTrace.hits,
             step: steps,
             pc: W.create(pcBeforeStep.hi, pcBeforeStep.lo),
             destinationCursor: readRegister(5),  // t0
@@ -504,7 +506,6 @@ for (steps = 0; steps < maxSteps; steps++) {
             requestedLength: readRegister(12),   // a2
             fillValue: readRegister(11)          // a1
         };
-        memsetLoopTrace.hits++;
         if (!memsetLoopTrace.first) memsetLoopTrace.first = memsetState;
         memsetLoopTrace.last = memsetState;
         if (memsetLoopTrace.samples.length < 8 ||
@@ -711,7 +712,7 @@ if (memsetLoopTrace.first) {
         " length=" + wordHex(memsetLast.requestedLength));
     for (var memsetIndex = 0; memsetIndex < memsetLoopTrace.samples.length; memsetIndex++) {
         var memsetSample = memsetLoopTrace.samples[memsetIndex];
-        print("  sample: hit=" + (memsetIndex + 1) +
+        print("  sample: hit=" + memsetSample.hit +
             " step=" + memsetSample.step +
             " t0=" + wordHex(memsetSample.destinationCursor) +
             " end=" + wordHex(memsetSample.endAddress) +
