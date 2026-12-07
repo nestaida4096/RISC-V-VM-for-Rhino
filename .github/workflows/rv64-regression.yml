@@ -1,0 +1,77 @@
+name: RV64 Regression
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rv64-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rv64-smoke:
+    name: RV64 and platform smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up GraalJS
+        uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: graalvm-community
+          java-version: '17'
+          components: 'js'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify GraalJS runtime
+        run: |
+          command -v js
+          js --version
+
+      - name: Run RV64 regression suite
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p test-results
+          tests=(
+            rv64-time-csr-smoke.js
+            rv64-sv39-smoke.js
+            rv64-c-extension-smoke.js
+            rv64-physical-address-smoke.js
+            rv64-platform-smoke.js
+            rv64-interrupt-smoke.js
+            rv64-mmu-integration-smoke.js
+            rv64-privileged-smoke.js
+            rv64-a-extension-smoke.js
+          )
+          failed=0
+          for test_file in "${tests[@]}"; do
+            echo "::group::${test_file}"
+            log_file="test-results/${test_file%.js}.log"
+            if js "tests/${test_file}" >"$log_file" 2>&1; then
+              cat "$log_file"
+              echo "PASS: ${test_file}"
+            else
+              status=$?
+              cat "$log_file"
+              echo "FAIL: ${test_file} (exit ${status})"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rv64-regression-logs
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14
