@@ -413,6 +413,21 @@ var fault = null;
 var trapCounts = {};
 var openSbiTrapEvents = [];
 var beforeTrapCount, trap;
+/*
+ * Record the complete SBI ecall ABI at the S->M boundary and the state
+ * immediately after OpenSBI executes MRET back to the caller.
+ */
+var sbiCallEvents = [];
+var activeSbiCall = null;
+var sbiReturnEvents = [];
+function snapshotSbiRegisters() {
+    return {
+        a0: readRegister(10), a1: readRegister(11),
+        a2: readRegister(12), a3: readRegister(13),
+        a4: readRegister(14), a5: readRegister(15),
+        a6: readRegister(16), a7: readRegister(17)
+    };
+}
 var uartLengthAtLastCheck = vm.output.length;
 var linuxInitReached = false;
 for (steps = 0; steps < maxSteps; steps++) {
@@ -427,7 +442,57 @@ for (steps = 0; steps < maxSteps; steps++) {
     var pcBeforeStep = W.create(vm.pc.hi, vm.pc.lo);
     traceKernelSetup();
     var privilegeBeforeStep = vm.privilege;
+    var instructionBeforeStep = 0;
+    try { instructionBeforeStep = vm.load32(pcBeforeStep) >>> 0; } catch (ignoredInstructionRead) {}
+    var sbiCallBefore = privilegeBeforeStep === 1 &&
+        instructionBeforeStep === 0x00000073 ? {
+            pc: pcBeforeStep,
+            privilege: privilegeBeforeStep,
+            registers: snapshotSbiRegisters()
+        } : null;
+    var mretBefore = privilegeBeforeStep === 3 &&
+        instructionBeforeStep === 0x30200073 ? {
+            pc: pcBeforeStep,
+            mepc: W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
+                (vm.csrs[0x341] || W.create(0, 0)).lo),
+            mstatus: W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
+                (vm.csrs[0x300] || W.create(0, 0)).lo)
+        } : null;
     vm.step();
+    if (sbiCallBefore && (vm.trapCount || 0) > beforeTrapCount && vm.lastTrap) {
+        sbiCallBefore.trap = {
+            cause: vm.lastTrap.cause,
+            interrupt: !!vm.lastTrap.interrupt,
+            from: vm.lastTrap.from,
+            to: vm.lastTrap.to,
+            delegated: !!vm.lastTrap.delegated,
+            trapPC: W.create(vm.pc.hi, vm.pc.lo),
+            mcause: W.create((vm.csrs[0x342] || W.create(0, 0)).hi,
+                (vm.csrs[0x342] || W.create(0, 0)).lo),
+            mtval: W.create((vm.csrs[0x343] || W.create(0, 0)).hi,
+                (vm.csrs[0x343] || W.create(0, 0)).lo)
+        };
+        sbiCallEvents.push(sbiCallBefore);
+        activeSbiCall = sbiCallBefore;
+    }
+    if (mretBefore) {
+        var returnedPrivilege = vm.privilege;
+        var returnEvent = {
+            pc: mretBefore.pc,
+            mepc: mretBefore.mepc,
+            mstatusBefore: mretBefore.mstatus,
+            privilegeAfter: returnedPrivilege,
+            pcAfter: W.create(vm.pc.hi, vm.pc.lo),
+            registersAfter: snapshotSbiRegisters(),
+            mstatusAfter: W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
+                (vm.csrs[0x300] || W.create(0, 0)).lo)
+        };
+        sbiReturnEvents.push(returnEvent);
+        if (activeSbiCall && returnedPrivilege === 1) {
+            activeSbiCall.returned = returnEvent;
+            activeSbiCall = null;
+        }
+    }
     if (pcTransitionEvents.length < 64 &&
         ((pcBeforeStep.hi >>> 16) !== (vm.pc.hi >>> 16) ||
          ((pcBeforeStep.hi & 0x80000000) === 0 && (vm.pc.hi & 0x80000000) !== 0))) {
@@ -504,6 +569,25 @@ print("steps=" + steps +
     " trapCount=" + (vm.trapCount || 0) +
     " trapCauses=" + JSON.stringify(trapCounts));
 print("UART tail=" + vm.output.substring(Math.max(0, vm.output.length - 1000)));
+print("SBI S-mode ECALLs captured=" + sbiCallEvents.length);
+for (var sbiIndex = 0; sbiIndex < sbiCallEvents.length; sbiIndex++) {
+    var sbiEvent = sbiCallEvents[sbiIndex];
+    var sbiRegs = sbiEvent.registers;
+    var sbiReturned = sbiEvent.returned;
+    print("  SBI#" + sbiIndex +
+        " PC=" + wordHex(sbiEvent.pc) +
+        " ext(a7)=" + wordHex(sbiRegs.a7) +
+        " fid(a6)=" + wordHex(sbiRegs.a6) +
+        " args=[" + [sbiRegs.a0,sbiRegs.a1,sbiRegs.a2,sbiRegs.a3,
+            sbiRegs.a4,sbiRegs.a5].map(wordHex).join(",") + "]" +
+        " trapCause=" + (sbiEvent.trap ? sbiEvent.trap.cause : "none") +
+        " trapPC=" + (sbiEvent.trap ? wordHex(sbiEvent.trap.trapPC) : "n/a") +
+        " returned=" + (!!sbiReturned) +
+        (sbiReturned ? " returnPC=" + wordHex(sbiReturned.pcAfter) +
+            " error(a0)=" + wordHex(sbiReturned.registersAfter.a0) +
+            " value(a1)=" + wordHex(sbiReturned.registersAfter.a1) : ""));
+}
+print("MRET executions captured=" + sbiReturnEvents.length);
 print("OpenSBI/CPU trap trace=" + openSbiTrapEvents.length);
 for (var openTrapIndex = 0; openTrapIndex < openSbiTrapEvents.length; openTrapIndex++) {
     var openTrap = openSbiTrapEvents[openTrapIndex];
