@@ -23,6 +23,22 @@ delegationMask.writeCSR(0x303, W.fromUnsigned32(1 << 11));
 assertEqual(delegationMask.readCSR(0x303).lo, 0,
     "MIDELEG machine external interrupt bit is read-only zero");
 
+/* MEDELEG reserves machine ECALL and the unimplemented double-trap cause. */
+var exceptionDelegation = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+exceptionDelegation.writeCSR(0x302, W.create(0, -1));
+assertEqual((exceptionDelegation.readCSR(0x302).lo >>> 11) & 1, 0,
+    "MEDELEG machine ECALL bit is read-only zero");
+assertEqual((exceptionDelegation.readCSR(0x302).lo >>> 16) & 1, 0,
+    "MEDELEG double-trap bit is read-only zero");
+
+/* MIE reports only the six interrupt sources implemented by this machine. */
+var interruptEnableMask = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+interruptEnableMask.writeCSR(0x304, W.create(-1, -1));
+assertEqual(interruptEnableMask.readCSR(0x304).hi, 0,
+    "MIE upper unimplemented bits read as zero");
+assertEqual(interruptEnableMask.readCSR(0x304).lo, 0xaaa,
+    "MIE supports the six implemented interrupt sources");
+
 /* M-mode external interrupt: MIE, mie.MEIE and mip.MEIP are all required. */
 var machine = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 machine.writeCSR(0x305, W.fromUnsigned32(0x1100));
