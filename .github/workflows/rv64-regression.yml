@@ -19,6 +19,16 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Restore RV64 Linux build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build-rv64-linux
+            dist/rv64-linux
+          key: ${{ runner.os }}-rv64-linux-${{ hashFiles('tools/build-rv64-linux.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-rv64-linux-
+
       - name: Install cross-build dependencies
         run: |
           sudo apt-get update
