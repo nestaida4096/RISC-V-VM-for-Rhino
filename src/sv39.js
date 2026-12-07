@@ -234,6 +234,10 @@
                 }
                 if (!readable && !executable) {
                     if (level === 0) pageFault(access, va, "non-leaf PTE at level zero");
+                    /* U, A and D are reserved and must be zero in non-leaf PTEs. */
+                    if (flags & 0xd0) {
+                        pageFault(access, va, "reserved U/A/D bits are set in non-leaf PTE");
+                    }
                     if ((pte.hi & 0xffc00000) !== 0) {
                         pageFault(access, va, "reserved PTE PPN bits are set");
                     }
