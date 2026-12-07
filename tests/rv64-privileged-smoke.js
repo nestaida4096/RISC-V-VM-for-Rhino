@@ -90,6 +90,12 @@ assertEqual(W.toHex(warl.readCSR(0x105)), "0x0000000000001200", "stvec reserved 
 assertEqual(W.toHex(warl.readCSR(0x341)), "0x0000000000001004", "mepc bit zero is hardwired zero");
 assertEqual(W.toHex(warl.readCSR(0x141)), "0x0000000000001006", "sepc bit zero is hardwired zero");
 
+/* mstatus.MPP is WARL and cannot retain the reserved privilege encoding 2. */
+var mppWarL = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+mppWarL.writeCSR(0x300, W.fromUnsigned32(2 << 11));
+assertEqual((mppWarL.readCSR(0x300).lo >>> 11) & 3, 0,
+    "reserved MPP encoding is coerced to supported U-mode");
+
 /* MRET returning below M-mode must clear MPRV. */
 var mretMprv = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 mretMprv.writeCSR(0x300, W.fromUnsigned32((1 << 17) | (1 << 11)));
