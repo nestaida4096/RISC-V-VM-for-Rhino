@@ -17,6 +17,8 @@ var tx="";
 var platform=RV64Platform.install(vm,{onTransmit:function(ch){tx+=ch;}});
 eq(vm.mmioDevices.length,3,"three MMIO devices mapped");
 eq(vm.load32(addr(0x0c000000)),0,"PLIC priority zero initialized");
+vm.store32(addr(0x0c000000),7);
+eq(vm.load32(addr(0x0c000000)),0,"PLIC source-zero priority remains hardwired zero");
 var overlapRejected=false, overlapVm=new RV64VM({ramBase:0x80000000,ramSize:4096});
 try{
  overlapVm.mapMMIO(0x1000,0x100,{read:function(){return 0;},write:function(){}});
