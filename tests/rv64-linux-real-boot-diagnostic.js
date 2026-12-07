@@ -104,6 +104,22 @@ var bootInfo = RV64LinuxImage.prepare(machine, kernelBytes, initrdBytes, {
 var boot = RV64OpenSBI.launchLinux(machine, firmwareBytes, bootInfo);
 var vm = machine.vm;
 /*
+ * Find the early kernel zero-fill loop by its instruction sequence instead
+ * of relying on a build-specific PC. The loop stores zero through x13,
+ * advances x13 by eight, then compares it with x14.
+ */
+var zeroFillLoopAddress = null;
+for (var zeroScanOffset = 0; zeroScanOffset < 0x20000; zeroScanOffset += 2) {
+    var zeroScanAddress = W.fromUnsigned32(0x80200000 + zeroScanOffset);
+    if ((vm.load32(zeroScanAddress) >>> 0) === 0x0006b023 &&
+        (vm.load32(W.add(zeroScanAddress, W.fromUnsigned32(4))) >>> 0) === 0xcde306a1 &&
+        (vm.load32(W.add(zeroScanAddress, W.fromUnsigned32(6))) >>> 0) === 0xfee6cde3) {
+        zeroFillLoopAddress = zeroScanAddress;
+        break;
+    }
+}
+print("Zero-fill loop candidate=" + wordHex(zeroFillLoopAddress));
+/*
  * Capture the architectural transition into Sv39 and the exact root PTE
  * involved in the first Linux fetch fault. Keep these events independently
  * of the bounded general memory-write log below.
@@ -470,7 +486,7 @@ for (steps = 0; steps < maxSteps; steps++) {
      * Capture its loop bound registers without retaining an unbounded trace.
      * PC 0x802010b8 is the observed bne x13,x14,-6 instruction.
      */
-    if (pcBeforeStep.hi === 0 && (pcBeforeStep.lo >>> 0) === 0x802010b8) {
+    if (zeroFillLoopAddress && W.equal(pcBeforeStep, zeroFillLoopAddress)) {
         var zeroFillState = {
             step: steps,
             x13: readRegister(13),
@@ -635,7 +651,8 @@ print("Sampled PC hotspots (1 sample / 256 instructions):");
 for (var hotIndex=0; hotIndex<Math.min(16,pcHotspots.length); hotIndex++) { var hot=pcHotspots[hotIndex]; print("  PC="+hot.pc+" samples="+hot.count+" insn=0x"+(hot.instruction>>>0).toString(16)); }
 print("Last executed instructions:");
 for (var recentIndex=0; recentIndex<recentExecution.length; recentIndex++) { var recent=recentExecution[recentIndex]; print("  PC="+wordHex(recent.pc)+" privilege="+recent.privilege+" insn=0x"+(recent.instruction>>>0).toString(16)); }
-print("Zero-fill loop at 0x802010b8 iterations=" + zeroFillLoop.iterations);
+print("Zero-fill loop at " + wordHex(zeroFillLoopAddress) +
+    " iterations=" + zeroFillLoop.iterations);
 if (zeroFillLoop.first) {
     print("  first: step=" + zeroFillLoop.first.step +
         " x13=" + wordHex(zeroFillLoop.first.x13) +
