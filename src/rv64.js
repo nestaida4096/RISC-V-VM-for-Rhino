@@ -378,9 +378,12 @@
             return;
         }
         if (number === 0x302) {
-            /* Machine ECALL and the unimplemented double-trap cause cannot be delegated. */
-            this._setCSR(0x302, W.create(value.hi,
-                value.lo & ~((1 << 11) | (1 << 16))));
+            /*
+             * This profile supports synchronous exception causes 0-9, 12, 13 and 15.
+             * Reserved causes, M-mode ECALL, and causes belonging to unimplemented
+             * extensions/platform exceptions are read-only zero in medeleg.
+             */
+            this._setCSR(0x302, W.and(value, W.fromUnsigned32(0x0000b3ff)));
             return;
         }
         if (number === 0x304) {
@@ -1091,6 +1094,10 @@
                 var csrOld, csrSource, csrWrite = false;
                 if (!this._hasCSR(csrNumber)) throw new Error("Unsupported CSR 0x" + csrNumber.toString(16));
                 if (this.privilege < csrPrivilege) throw new Error("CSR privilege violation 0x" + csrNumber.toString(16));
+                if (this.privilege === 1 && csrNumber === 0x180 &&
+                    (((this.csrs[0x300] || W.create(0, 0)).lo >>> 20) & 1)) {
+                    throw new Error("Illegal CSR access blocked by mstatus.TVM");
+                }
                 csrOld = this.readCSR(csrNumber);
                 if (f3 === 1 || f3 === 5) {
                     csrSource = f3 === 5 ? W.fromUnsigned32(rs1) : a;
