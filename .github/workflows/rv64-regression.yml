@@ -79,6 +79,7 @@ jobs:
             rv64-mmu-integration-smoke.js
             rv64-privileged-smoke.js
             rv64-a-extension-smoke.js
+            rv64-linux-image-smoke.js
           )
           failed=0
           for test_file in "${tests[@]}"; do
