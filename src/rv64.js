@@ -100,8 +100,9 @@
                         (bits(c, 6, 1) << 4), 10);
                     return imm ? encI(0x13, 2, 0, 2, imm) : null;
                 }
+                if (imm === 0) return null;
                 if (rd === 0) return encI(0x13, 0, 0, 0, 0);
-                if (rd === 2 || imm === 0) return null;
+                if (rd === 2) return null;
                 return encU(0x37, rd, imm << 12);
             }
             if (f3 === 4) {
