@@ -981,7 +981,7 @@
                     status = this.csrs[0x300] || W.create(0, 0);
                     var mpp = (status.lo >>> 11) & 3;
                     if (mpp !== 0 && mpp !== 1 && mpp !== 3) mpp = 0;
-                    status = W.create(0, ((status.lo & ~0x1888) |
+                    status = W.create(status.hi, ((status.lo & ~0x1888) |
                         ((status.lo & 0x80) ? 8 : 0) | 0x80) & ~(3 << 11));
                     /* MPRV applies only to explicit M-mode data accesses. xRET clears it
                      * whenever the return privilege is below M-mode. */
@@ -998,7 +998,7 @@
                     }
                     var spp = (status.lo >>> 8) & 1;
                     var sretPrivilege = spp ? 1 : 0;
-                    status = W.create(0, ((status.lo & ~0x122) |
+                    status = W.create(status.hi, ((status.lo & ~0x122) |
                         ((status.lo & 0x20) ? 2 : 0) | 0x20) & ~(1 << 8));
                     if (sretPrivilege !== 3) status = W.create(status.hi, status.lo & ~(1 << 17));
                     this._setCSR(0x300, status);
