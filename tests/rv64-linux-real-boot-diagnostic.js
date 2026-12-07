@@ -126,6 +126,23 @@ function readRootEntry(rootPpn, index) {
 var originalWriteCSR = vm.writeCSR;
 vm.writeCSR = function (number, value) {
     if (number === 0x180) {
+        var satpMode = (value.hi >>> 28) & 15;
+        var rootPte2 = null;
+        var rootPteReadError = null;
+        /*
+         * Bare-mode SATP writes have no page-table root. Never inspect PPN=0:
+         * it is outside this machine's RAM and a diagnostic read must not
+         * turn a successful CSR instruction into a guest access-fault trap.
+         */
+        if (satpMode === 8) {
+            try {
+                rootPte2 = readRootEntry(
+                    W.create(value.hi & 0x00000fff, value.lo), 2);
+            } catch (rootReadError) {
+                rootPteReadError = String(rootReadError && rootReadError.message ||
+                    rootReadError);
+            }
+        }
         satpEvents.push({
             pc: W.create(vm.pc.hi, vm.pc.lo),
             privilege: vm.privilege,
@@ -136,7 +153,8 @@ vm.writeCSR = function (number, value) {
             a0: readRegister(10),
             a1: readRegister(11),
             a2: readRegister(12),
-            rootPte2: readRootEntry(W.create(value.hi & 0x00000fff, value.lo), 2)
+            rootPte2: rootPte2,
+            rootPteReadError: rootPteReadError
         });
         satpSnapshots.push(satpEvents[satpEvents.length - 1]);
     }
