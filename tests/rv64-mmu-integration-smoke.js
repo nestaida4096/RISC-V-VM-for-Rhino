@@ -39,7 +39,7 @@ eq((vm.load64(W.fromUnsigned32(0x4030)).lo >>> 7) & 1, 1, "data-page dirty bit")
 /* LH and LHU are data loads: a readable, non-executable page must be accepted. */
 var halfwordVm = makeVm(0x5b, 0x17, 0);
 halfwordVm.writeCSR(0x305, W.fromUnsigned32(0x1100));
-halfwordVm.store32(W.fromUnsigned32(0x5000), 0xf2348001);
+halfwordVm.store32(W.fromUnsigned32(0x7000), 0xf2348001);
 halfwordVm.store32(W.fromUnsigned32(0x5008), 0x00009183); // lh x3,0(x1)
 halfwordVm.store32(W.fromUnsigned32(0x500c), 0x0020d203); // lhu x4,2(x1)
 halfwordVm.regs[1] = W.fromUnsigned32(0x6000);
