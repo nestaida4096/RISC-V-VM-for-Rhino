@@ -386,13 +386,19 @@
         var delegated = this.csrs[0x303] || W.create(0, 0);
         var active = W.and(enabled, pending);
         var priority = [11, 3, 7, 9, 1, 5];
-        var i, cause, bit, goesToS, globalEnabled;
+        var i, cause, bit, delegatedToSupervisor, globalEnabled;
         for (i = 0; i < priority.length; i++) {
             cause = priority[i];
             bit = (active.lo >>> cause) & 1;
             if (!bit) continue;
-            goesToS = this.privilege !== 3 && ((delegated.lo >>> cause) & 1) !== 0;
-            if (goesToS) {
+            delegatedToSupervisor = ((delegated.lo >>> cause) & 1) !== 0;
+            /*
+             * Per the privileged architecture, an interrupt delegated to S-mode
+             * is masked while the hart is executing in M-mode. It must not be
+             * reclassified as an M-mode interrupt merely because M-mode is active.
+             */
+            if (this.privilege === 3 && delegatedToSupervisor) continue;
+            if (delegatedToSupervisor) {
                 globalEnabled = this.privilege < 1 || (this.privilege === 1 && (status.lo & 2) !== 0);
             } else {
                 globalEnabled = this.privilege < 3 || (this.privilege === 3 && (status.lo & 8) !== 0);
