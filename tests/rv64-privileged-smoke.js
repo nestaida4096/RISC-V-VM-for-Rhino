@@ -199,6 +199,64 @@ supervisorCsrPrivilege.step();
 assertEqual(supervisorCsrPrivilege.lastTrap.cause, 2, "S-mode cannot read M-mode mstatus");
 assertEqual(supervisorCsrPrivilege.lastTrap.from, 1, "S-mode CSR privilege trap origin");
 
+/* mcycle/minstret are writable 64-bit machine counters and read-only aliases. */
+var counters = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+assertEqual(W.toHex(counters.readCSR(0xb00)), "0x0000000000000000", "mcycle reset value");
+assertEqual(W.toHex(counters.readCSR(0xb02)), "0x0000000000000000", "minstret reset value");
+counters.store32(W.fromUnsigned32(0x1000), 0x00100093); // addi x1,x0,1
+counters.pc = W.fromUnsigned32(0x1000);
+counters.step();
+assertEqual(counters.readCSR(0xb00).lo, 1, "mcycle increments for an executed step");
+assertEqual(counters.readCSR(0xb02).lo, 1, "minstret increments for a retired instruction");
+assertEqual(W.toHex(counters.readCSR(0xc00)), W.toHex(counters.readCSR(0xb00)),
+    "cycle aliases mcycle");
+assertEqual(W.toHex(counters.readCSR(0xc02)), W.toHex(counters.readCSR(0xb02)),
+    "instret aliases minstret");
+
+/* Trap-taking instructions increment mcycle but do not increment minstret. */
+counters.store32(W.fromUnsigned32(0x1004), 0x00000073); // ECALL
+counters.pc = W.fromUnsigned32(0x1004);
+counters.step();
+assertEqual(counters.readCSR(0xb00).lo, 2, "mcycle increments on a trapping step");
+assertEqual(counters.readCSR(0xb02).lo, 1, "ECALL does not retire");
+
+/* Machine writes take effect after the writing instruction's counter update. */
+counters.regs[2] = W.create(0x12345678, 0x9abcdef0);
+counters.store32(W.fromUnsigned32(0x1008), csr(0xb00, 2, 1, 0)); // CSRRW x0,mcycle,x2
+counters.pc = W.fromUnsigned32(0x1008);
+counters.step();
+assertEqual(W.toHex(counters.readCSR(0xb00)), "0x123456789abcdef0", "mcycle CSR write");
+counters.regs[3] = W.fromUnsigned32(77);
+counters.store32(W.fromUnsigned32(0x100c), csr(0xb02, 3, 1, 0)); // CSRRW x0,minstret,x3
+counters.pc = W.fromUnsigned32(0x100c);
+counters.step();
+assertEqual(counters.readCSR(0xb02).lo, 77, "minstret CSR write is not incremented again");
+
+/* S-mode counter access is controlled by mcounteren; U-mode is additionally gated by scounteren. */
+var sCounterDenied = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+sCounterDenied.writeCSR(0x305, W.fromUnsigned32(0x1100));
+sCounterDenied.store32(W.fromUnsigned32(0x1000), csr(0xc00, 0, 2, 1));
+sCounterDenied.pc = W.fromUnsigned32(0x1000);
+sCounterDenied.step();
+assertEqual(sCounterDenied.lastTrap.cause, 2, "S-mode cycle access denied when mcounteren.CY=0");
+
+var sCounterAllowed = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+sCounterAllowed.writeCSR(0x305, W.fromUnsigned32(0x1100));
+sCounterAllowed.writeCSR(0x306, W.fromUnsigned32(1));
+sCounterAllowed.store32(W.fromUnsigned32(0x1000), csr(0xc00, 0, 2, 1));
+sCounterAllowed.pc = W.fromUnsigned32(0x1000);
+sCounterAllowed.step();
+assertEqual(sCounterAllowed.privilege, 1, "S-mode cycle access allowed by mcounteren.CY");
+assertEqual(sCounterAllowed.regs[1].lo, 1, "S-mode reads current cycle count");
+
+var uCounterDenied = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 0 });
+uCounterDenied.writeCSR(0x305, W.fromUnsigned32(0x1100));
+uCounterDenied.writeCSR(0x306, W.fromUnsigned32(1));
+uCounterDenied.store32(W.fromUnsigned32(0x1000), csr(0xc00, 0, 2, 1));
+uCounterDenied.pc = W.fromUnsigned32(0x1000);
+uCounterDenied.step();
+assertEqual(uCounterDenied.lastTrap.cause, 2, "U-mode cycle access denied when scounteren.CY=0");
+
 /* Unsupported CSR accesses must raise illegal-instruction exceptions. */
 var badCsr = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 badCsr.writeCSR(0x305, W.fromUnsigned32(0x1100));
