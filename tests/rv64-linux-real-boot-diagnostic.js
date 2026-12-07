@@ -429,6 +429,9 @@ function snapshotSbiRegisters() {
     };
 }
 var uartLengthAtLastCheck = vm.output.length;
+var pcSampleCounts = {};
+var pcSampleInstructions = {};
+var recentExecution = [];
 var linuxInitReached = false;
 for (steps = 0; steps < maxSteps; steps++) {
     /*
@@ -451,6 +454,13 @@ for (steps = 0; steps < maxSteps; steps++) {
             pcBeforeStep, "fetch");
         instructionBeforeStep = vm.load32(traceInstructionAddress) >>> 0;
     } catch (ignoredInstructionRead) {}
+    if ((steps & 255) === 0) {
+        var sampledPcKey = wordHex(pcBeforeStep);
+        pcSampleCounts[sampledPcKey] = (pcSampleCounts[sampledPcKey] || 0) + 1;
+        pcSampleInstructions[sampledPcKey] = instructionBeforeStep;
+    }
+    recentExecution.push({pc: pcBeforeStep, instruction: instructionBeforeStep, privilege: privilegeBeforeStep});
+    if (recentExecution.length > 96) recentExecution.shift();
     var sbiCallBefore = privilegeBeforeStep === 1 &&
         instructionBeforeStep === 0x00000073 ? {
             pc: pcBeforeStep,
@@ -594,6 +604,12 @@ for (var sbiIndex = 0; sbiIndex < sbiCallEvents.length; sbiIndex++) {
             " error(a0)=" + wordHex(sbiReturned.registersAfter.a0) +
             " value(a1)=" + wordHex(sbiReturned.registersAfter.a1) : ""));
 }
+var pcHotspots = Object.keys(pcSampleCounts).map(function (key) { return {pc:key,count:pcSampleCounts[key],instruction:pcSampleInstructions[key]}; });
+pcHotspots.sort(function (a,b) { return b.count-a.count; });
+print("Sampled PC hotspots (1 sample / 256 instructions):");
+for (var hotIndex=0; hotIndex<Math.min(16,pcHotspots.length); hotIndex++) { var hot=pcHotspots[hotIndex]; print("  PC="+hot.pc+" samples="+hot.count+" insn=0x"+(hot.instruction>>>0).toString(16)); }
+print("Last executed instructions:");
+for (var recentIndex=0; recentIndex<recentExecution.length; recentIndex++) { var recent=recentExecution[recentIndex]; print("  PC="+wordHex(recent.pc)+" privilege="+recent.privilege+" insn=0x"+(recent.instruction>>>0).toString(16)); }
 print("MRET executions captured=" + sbiReturnEvents.length);
 print("OpenSBI/CPU trap trace=" + openSbiTrapEvents.length);
 for (var openTrapIndex = 0; openTrapIndex < openSbiTrapEvents.length; openTrapIndex++) {
