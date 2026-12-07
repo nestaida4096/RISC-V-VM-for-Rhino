@@ -310,7 +310,7 @@
             number === 0x300 || number === 0x301 || number === 0x302 || number === 0x303 || number === 0x304 ||
             number === 0x305 || number === 0x306 || number === 0x30a || number === 0x320 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
             number === 0x344 || number === 0xb00 || number === 0xb02 ||
-            number === 0xc00 || number === 0xc02 ||
+            number === 0xc00 || number === 0xc01 || number === 0xc02 ||
             (number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
             (number >= 0x3b0 && number <= 0x3ef) ||
             (number >= 0x323 && number <= 0x33f) ||
@@ -322,6 +322,7 @@
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x180) return this.csrs[0x180] || W.create(0, 0);
         if (number === 0xc00) return this.csrs[0xb00] || W.create(0, 0);
+        if (number === 0xc01) return this.timeSource ? this.timeSource() : W.create(0, 0);
         if (number === 0xc02) return this.csrs[0xb02] || W.create(0, 0);
         if (number === 0x106 || number === 0x30a || number === 0x320 ||
             (number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
@@ -344,7 +345,7 @@
         if (number === 0x106) return; // scounteren is WARL read-only zero; U-mode counter access stays disabled.
         if (number === 0x306) {
             /* Only the implemented cycle and instret counters can be exposed below M-mode. */
-            this._setCSR(0x306, W.and(value, W.fromUnsigned32((1 << 0) | (1 << 2))));
+            this._setCSR(0x306, W.and(value, W.fromUnsigned32((1 << 0) | (1 << 1) | (1 << 2))));
             return;
         }
         if (number === 0xb00) {
@@ -1122,8 +1123,8 @@
                     (((this.csrs[0x300] || W.create(0, 0)).lo >>> 20) & 1)) {
                     throw new Error("Illegal CSR access blocked by mstatus.TVM");
                 }
-                if (csrNumber === 0xc00 || csrNumber === 0xc02) {
-                    var counterEnableBit = csrNumber === 0xc00 ? 0 : 2;
+                if (csrNumber === 0xc00 || csrNumber === 0xc01 || csrNumber === 0xc02) {
+                    var counterEnableBit = csrNumber === 0xc00 ? 0 : (csrNumber === 0xc01 ? 1 : 2);
                     if (this.privilege < 3 &&
                         !((this.csrs[0x306] || W.create(0, 0)).lo & (1 << counterEnableBit))) {
                         throw new Error("Illegal counter CSR access: mcounteren");
