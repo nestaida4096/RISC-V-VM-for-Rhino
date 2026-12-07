@@ -112,7 +112,7 @@ configure_kernel() {
         log "Kernel configuration unchanged; reusing .config"
         return
     fi
-    if [[ -f "$stamp" ]]; then
+    if [[ -s "$LINUX_DIR/.config" ]]; then
         log "Kernel build configuration/toolchain changed; cleaning generated objects"
         make -C "$LINUX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" clean
     fi
@@ -145,7 +145,7 @@ build_busybox() {
     gcc_version="$("${CROSS_COMPILE}gcc" -dumpfullversion -dumpversion)"
     fingerprint="${BUSYBOX_VERSION}|${MARCH}|${ABI}|${gcc_version}|${BUSYBOX_CONFIG_REVISION}"
     if [[ ! -s "$BUSYBOX_DIR/.config" || ! -f "$stamp" || "$(cat "$stamp")" != "$fingerprint" ]]; then
-        if [[ -f "$stamp" ]]; then
+        if [[ -s "$BUSYBOX_DIR/.config" ]]; then
             log "BusyBox build configuration/toolchain changed; cleaning generated objects"
             make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" clean
         fi
