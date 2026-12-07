@@ -47,6 +47,30 @@ assertEqual(supervisor.regs[3].lo, 9, "supervisor external interrupt cause");
 assertEqual(supervisor.lastTrap.delegated, true, "supervisor interrupt delegation");
 assertEqual(supervisor.privilege, 1, "delegated interrupt enters S-mode");
 
+/* A delegated supervisor interrupt must remain masked in M-mode. */
+var delegatedInMachine = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+delegatedInMachine.writeCSR(0x305, W.fromUnsigned32(0x1400));
+delegatedInMachine.writeCSR(0x105, W.fromUnsigned32(0x1500));
+delegatedInMachine.writeCSR(0x303, W.fromUnsigned32(1 << 1));
+delegatedInMachine.writeCSR(0x304, W.fromUnsigned32(1 << 1));
+delegatedInMachine.writeCSR(0x300, W.fromUnsigned32((1 << 3) | (1 << 1)));
+delegatedInMachine.store32(W.fromUnsigned32(0x1000), 0x00100093); // addi x1,x0,1
+delegatedInMachine.store32(W.fromUnsigned32(0x1004), 0x00200093); // addi x1,x0,2
+delegatedInMachine.store32(W.fromUnsigned32(0x1500), 0x00100073);
+delegatedInMachine.pc = W.fromUnsigned32(0x1000);
+delegatedInMachine.setInterrupt(1, true);
+delegatedInMachine.step();
+assertEqual(delegatedInMachine.privilege, 3, "delegated interrupt remains masked in M-mode");
+assertEqual(delegatedInMachine.trapCount, 0, "no M-mode trap for delegated S-mode interrupt");
+assertEqual(delegatedInMachine.regs[1].lo, 1, "M-mode instruction executes while delegated interrupt is pending");
+delegatedInMachine.privilege = 1;
+delegatedInMachine.step();
+assertEqual(delegatedInMachine.privilege, 1, "delegated interrupt is delivered after entering S-mode");
+assertEqual(delegatedInMachine.lastTrap.cause, 1, "delegated supervisor software interrupt cause");
+assertEqual(delegatedInMachine.lastTrap.interrupt, true, "delegated interrupt metadata");
+assertEqual(delegatedInMachine.lastTrap.delegated, true, "delegated interrupt enters S-mode trap handling");
+assertEqual(delegatedInMachine.pc.lo, 0x1500, "delegated interrupt uses stvec");
+
 /* Vectored mtvec adds four times the interrupt cause to BASE. */
 var vectored = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 vectored.writeCSR(0x305, W.fromUnsigned32(0x1301));
