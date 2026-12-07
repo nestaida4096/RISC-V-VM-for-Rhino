@@ -159,10 +159,59 @@ if (typeof vm.sfenceVMA === "function") {
     };
 }
 var virtualFetchEvents = [];
+var kernelFetchEvents = [];
+var kernelPendingInterruptEvents = [];
+var kernelTrapEntryEvents = [];
 var trapEntryEvents = [];
+var originalPendingInterrupt = vm._pendingInterrupt;
+vm._pendingInterrupt = function () {
+    var pc = this.pc;
+    var watched = pc && pc.hi === 0 &&
+        (pc.lo >>> 0) >= 0x80201030 && (pc.lo >>> 0) <= 0x80201070;
+    var selected = originalPendingInterrupt.call(this);
+    if (watched && kernelPendingInterruptEvents.length < 96) {
+        kernelPendingInterruptEvents.push({
+            pc: W.create(pc.hi, pc.lo),
+            privilege: this.privilege,
+            mstatus: W.create((this.csrs[0x300] || W.create(0, 0)).hi,
+                (this.csrs[0x300] || W.create(0, 0)).lo),
+            mie: W.create((this.csrs[0x304] || W.create(0, 0)).hi,
+                (this.csrs[0x304] || W.create(0, 0)).lo),
+            mip: W.create((this.csrs[0x344] || W.create(0, 0)).hi,
+                (this.csrs[0x344] || W.create(0, 0)).lo),
+            mideleg: W.create((this.csrs[0x303] || W.create(0, 0)).hi,
+                (this.csrs[0x303] || W.create(0, 0)).lo),
+            selectedCause: selected
+        });
+    }
+    return selected;
+};
 var originalTranslateAddress = vm._translateAddress;
 vm._translateAddress = function (address, access) {
     var isHigh = address && (address.hi >>> 0) >= 0x80000000;
+    var pc = this.pc;
+    var isKernelSetupFetch = access === "fetch" && pc && pc.hi === 0 &&
+        (pc.lo >>> 0) >= 0x80201030 && (pc.lo >>> 0) <= 0x80201070;
+    if (isKernelSetupFetch && kernelFetchEvents.length < 96) {
+        var kernelEvent = {
+            pc: W.create(pc.hi, pc.lo),
+            address: W.create(address.hi, address.lo),
+            privilege: this.privilege,
+            satp: W.create((this.csrs[0x180] || W.create(0, 0)).hi,
+                (this.csrs[0x180] || W.create(0, 0)).lo)
+        };
+        kernelFetchEvents.push(kernelEvent);
+        try {
+            var kernelTranslated = originalTranslateAddress.call(vm, address, access);
+            kernelEvent.translated = W.create(kernelTranslated.hi, kernelTranslated.lo);
+            kernelEvent.walk = vm.lastSv39Walk;
+            return kernelTranslated;
+        } catch (kernelError) {
+            kernelEvent.error = String(kernelError && kernelError.message || kernelError);
+            kernelEvent.walk = vm.lastSv39Walk;
+            throw kernelError;
+        }
+    }
     if (isHigh && access === "fetch" && virtualFetchEvents.length < 32) {
         var event = {
             pc: W.create(vm.pc.hi, vm.pc.lo),
@@ -185,6 +234,43 @@ vm._translateAddress = function (address, access) {
 };
 var originalEnterTrap = vm._enterTrap;
 vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
+    var watchedKernelTrap = faultPC && faultPC.hi === 0 &&
+        (faultPC.lo >>> 0) >= 0x80201030 && (faultPC.lo >>> 0) <= 0x80201070;
+    if (watchedKernelTrap && kernelTrapEntryEvents.length < 32) {
+        var kernelTrap = {
+            cause: cause,
+            interruptArgument: !!isInterrupt,
+            value: value && value.hi !== undefined ?
+                W.create(value.hi, value.lo) : value,
+            faultPC: W.create(faultPC.hi, faultPC.lo),
+            currentPC: W.create(vm.pc.hi, vm.pc.lo),
+            privilegeBefore: vm.privilege,
+            satpBefore: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
+                (vm.csrs[0x180] || W.create(0, 0)).lo),
+            mstatusBefore: W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
+                (vm.csrs[0x300] || W.create(0, 0)).lo),
+            mipBefore: W.create((vm.csrs[0x344] || W.create(0, 0)).hi,
+                (vm.csrs[0x344] || W.create(0, 0)).lo)
+        };
+        var kernelTrapResult = originalEnterTrap.call(vm, cause, value, faultPC, isInterrupt);
+        kernelTrap.privilegeAfter = vm.privilege;
+        kernelTrap.trapPC = W.create(vm.pc.hi, vm.pc.lo);
+        kernelTrap.lastTrap = vm.lastTrap ? {
+            cause: vm.lastTrap.cause,
+            interrupt: vm.lastTrap.interrupt,
+            delegated: vm.lastTrap.delegated,
+            from: vm.lastTrap.from,
+            to: vm.lastTrap.to
+        } : null;
+        kernelTrap.mepc = W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
+            (vm.csrs[0x341] || W.create(0, 0)).lo);
+        kernelTrap.mcause = W.create((vm.csrs[0x342] || W.create(0, 0)).hi,
+            (vm.csrs[0x342] || W.create(0, 0)).lo);
+        kernelTrap.mtval = W.create((vm.csrs[0x343] || W.create(0, 0)).hi,
+            (vm.csrs[0x343] || W.create(0, 0)).lo);
+        kernelTrapEntryEvents.push(kernelTrap);
+        return kernelTrapResult;
+    }
     if (trapEntryEvents.length < 32 && faultPC &&
         (faultPC.hi >>> 0) >= 0x80000000) {
         trapEntryEvents.push({
@@ -200,9 +286,10 @@ vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
     return originalEnterTrap.call(vm, cause, value, faultPC, isInterrupt);
 };
 var originalLoad64 = vm.load64;
-["store8", "store16", "store32"].forEach(function (name) {
+["store8", "store16", "store32", "store64"].forEach(function (name) {
     var original = vm[name];
-    var width = name === "store8" ? 1 : (name === "store16" ? 2 : 4);
+    var width = name === "store8" ? 1 : (name === "store16" ? 2 :
+        (name === "store32" ? 4 : 8));
     vm[name] = function (address, value) {
         var writeEnd = W.add(address, W.fromUnsigned32(width));
         var watchedEnd = W.add(watchedRootPteAddress, W.fromUnsigned32(8));
@@ -280,6 +367,22 @@ function traceKernelSetup() {
         a0: readRegister(10),
         a1: readRegister(11),
         a2: readRegister(12),
+        mstatus: W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
+            (vm.csrs[0x300] || W.create(0, 0)).lo),
+        mtvec: W.create((vm.csrs[0x305] || W.create(0, 0)).hi,
+            (vm.csrs[0x305] || W.create(0, 0)).lo),
+        mepc: W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
+            (vm.csrs[0x341] || W.create(0, 0)).lo),
+        mcause: W.create((vm.csrs[0x342] || W.create(0, 0)).hi,
+            (vm.csrs[0x342] || W.create(0, 0)).lo),
+        mtval: W.create((vm.csrs[0x343] || W.create(0, 0)).hi,
+            (vm.csrs[0x343] || W.create(0, 0)).lo),
+        mie: W.create((vm.csrs[0x304] || W.create(0, 0)).hi,
+            (vm.csrs[0x304] || W.create(0, 0)).lo),
+        mip: W.create((vm.csrs[0x344] || W.create(0, 0)).hi,
+            (vm.csrs[0x344] || W.create(0, 0)).lo),
+        mideleg: W.create((vm.csrs[0x303] || W.create(0, 0)).hi,
+            (vm.csrs[0x303] || W.create(0, 0)).lo),
         root2: vm.load64(W.fromUnsigned32(0x81725010)),
         root510: vm.load64(W.fromUnsigned32(0x81725ff0))
     });
@@ -316,6 +419,10 @@ for (steps = 0; steps < maxSteps; steps++) {
             try { instructionAtTrap = vm.load32(pcBeforeStep) >>> 0; } catch (ignored) {}
             openSbiTrapEvents.push({
                 cause: trap.cause,
+                interrupt: !!trap.interrupt,
+                delegated: !!trap.delegated,
+                from: trap.from,
+                to: trap.to,
                 value: trap.value,
                 pcBefore: pcBeforeStep,
                 pcAfter: W.create(vm.pc.hi, vm.pc.lo),
@@ -379,6 +486,14 @@ for (var earlySetupIndex = 0; earlySetupIndex < kernelSetupTrace.length; earlySe
         " a0=" + wordHex(earlySetup.a0) +
         " a1=" + wordHex(earlySetup.a1) +
         " a2=" + wordHex(earlySetup.a2) +
+        " mstatus=" + wordHex(earlySetup.mstatus) +
+        " mtvec=" + wordHex(earlySetup.mtvec) +
+        " mepc=" + wordHex(earlySetup.mepc) +
+        " mcause=" + wordHex(earlySetup.mcause) +
+        " mtval=" + wordHex(earlySetup.mtval) +
+        " mie=" + wordHex(earlySetup.mie) +
+        " mip=" + wordHex(earlySetup.mip) +
+        " mideleg=" + wordHex(earlySetup.mideleg) +
         " root[2]=" + wordHex(earlySetup.root2) +
         " root[510]=" + wordHex(earlySetup.root510));
 }
@@ -406,6 +521,43 @@ if (fault) {
         " satp=" + wordHex(vm.csrs[0x180]));
     printWalk(fault.trace);
 
+print("Kernel switch fetch translations=" + kernelFetchEvents.length);
+for (var kernelFetchIndex = 0; kernelFetchIndex < kernelFetchEvents.length; kernelFetchIndex++) {
+    var kernelFetch = kernelFetchEvents[kernelFetchIndex];
+    print("  fetch PC=" + wordHex(kernelFetch.pc) +
+        " VA=" + wordHex(kernelFetch.address) +
+        " privilege=" + kernelFetch.privilege +
+        " SATP=" + wordHex(kernelFetch.satp) +
+        (kernelFetch.translated ? " PA=" + wordHex(kernelFetch.translated) : "") +
+        (kernelFetch.error ? " error=" + kernelFetch.error : ""));
+    printWalk(kernelFetch.walk);
+}
+print("Kernel switch pending-interrupt checks=" + kernelPendingInterruptEvents.length);
+for (var kernelPendingIndex = 0; kernelPendingIndex < kernelPendingInterruptEvents.length; kernelPendingIndex++) {
+    var kernelPending = kernelPendingInterruptEvents[kernelPendingIndex];
+    print("  PC=" + wordHex(kernelPending.pc) +
+        " privilege=" + kernelPending.privilege +
+        " mstatus=" + wordHex(kernelPending.mstatus) +
+        " mie=" + wordHex(kernelPending.mie) +
+        " mip=" + wordHex(kernelPending.mip) +
+        " mideleg=" + wordHex(kernelPending.mideleg) +
+        " selectedCause=" + kernelPending.selectedCause);
+}
+print("Kernel switch trap entries=" + kernelTrapEntryEvents.length);
+for (var kernelTrapIndex = 0; kernelTrapIndex < kernelTrapEntryEvents.length; kernelTrapIndex++) {
+    var kernelTrapEvent = kernelTrapEntryEvents[kernelTrapIndex];
+    print("  cause=" + kernelTrapEvent.cause +
+        " interruptArgument=" + kernelTrapEvent.interruptArgument +
+        " value=" + wordHex(kernelTrapEvent.value) +
+        " faultPC=" + wordHex(kernelTrapEvent.faultPC) +
+        " privilege=" + kernelTrapEvent.privilegeBefore + "->" + kernelTrapEvent.privilegeAfter +
+        " trapPC=" + wordHex(kernelTrapEvent.trapPC) +
+        " SATP=" + wordHex(kernelTrapEvent.satpBefore) +
+        " mepc=" + wordHex(kernelTrapEvent.mepc) +
+        " mcause=" + wordHex(kernelTrapEvent.mcause) +
+        " mtval=" + wordHex(kernelTrapEvent.mtval) +
+        " lastTrap=" + JSON.stringify(kernelTrapEvent.lastTrap));
+}
 print("High virtual fetches=" + virtualFetchEvents.length);
 for (var fetchIndex = 0; fetchIndex < virtualFetchEvents.length; fetchIndex++) {
     var fetchEvent = virtualFetchEvents[fetchIndex];
@@ -439,6 +591,14 @@ for (var setupIndex = 0; setupIndex < kernelSetupTrace.length; setupIndex++) {
         " a0=" + wordHex(setupEvent.a0) +
         " a1=" + wordHex(setupEvent.a1) +
         " a2=" + wordHex(setupEvent.a2) +
+        " mstatus=" + wordHex(setupEvent.mstatus) +
+        " mtvec=" + wordHex(setupEvent.mtvec) +
+        " mepc=" + wordHex(setupEvent.mepc) +
+        " mcause=" + wordHex(setupEvent.mcause) +
+        " mtval=" + wordHex(setupEvent.mtval) +
+        " mie=" + wordHex(setupEvent.mie) +
+        " mip=" + wordHex(setupEvent.mip) +
+        " mideleg=" + wordHex(setupEvent.mideleg) +
         " root[2]=" + wordHex(setupEvent.root2) +
         " root[510]=" + wordHex(setupEvent.root510));
 }
@@ -468,7 +628,8 @@ for (var rootEventIndex = 0; rootEventIndex < rootPteEvents.length; rootEventInd
         " privilege=" + rootEvent.privilege +
         " address=" + wordHex(rootEvent.address) +
         " width=" + rootEvent.width +
-        " value=0x" + (rootEvent.value >>> 0).toString(16) +
+        " value=" + (rootEvent.value && typeof rootEvent.value.hi === "number" ?
+            wordHex(rootEvent.value) : "0x" + (rootEvent.value >>> 0).toString(16)) +
         " PTE=" + wordHex(rootEvent.pteBefore) + "->" + wordHex(rootEvent.pteAfter));
 }
 print("PC transitions=" + pcTransitionEvents.length);
