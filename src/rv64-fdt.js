@@ -80,7 +80,7 @@
     };
     Builder.prototype.finish = function () {
         be32(this.structure, END);
-        var reserve = [0,0,0,0,0,0,0,0], offReserve = 40;
+        var reserve = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], offReserve = 40;
         var offStruct = offReserve + reserve.length;
         var offStrings = offStruct + this.structure.length;
         var total = offStrings + this.strings.length, out = [], i;
