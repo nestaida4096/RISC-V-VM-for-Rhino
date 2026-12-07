@@ -18,6 +18,7 @@ function install(vm,options){
   onInterrupt:function(asserted){plic.setSource(10,asserted);}});
  var clint=root.RV64CLINT.create({vm:vm,hartId:hartId,
   ticksPerIncrement:options.clintTicksPerIncrement||1});
+ vm.timeSource=function(){return clint.getTime();};
  vm.mapMMIO(uartBase,uartSize,uart);
  vm.mapMMIO(clintBase,clintSize,clint);
  vm.mapMMIO(plicBase,plicSize,plic);
