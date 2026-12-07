@@ -278,6 +278,8 @@
         this._setCSR(0x306, W.create(0, 0)); // mcounteren; no user counters are exposed.
         this._setCSR(0x30a, W.create(0, 0)); // menvcfg; no optional environment features are enabled.
         this._setCSR(0x320, W.create(0, 0)); // mcountinhibit; no counters are implemented.
+        this.softwareMip = W.create(0, 0);
+        this.hardwareMip = W.create(0, 0);
         this._setCSR(0x344, W.create(0, 0));
         this._setCSR(0x340, W.create(0, 0)); // mscratch
         this._setCSR(0x105, W.create(0, 0));
@@ -361,6 +363,15 @@
             if (this.flushTLB) this.flushTLB();
             return;
         }
+        if (number === 0x344) {
+            /* Only SSIP and the software SEIP bit are writable; hardware sources remain asserted. */
+            var writableMip = W.fromUnsigned32((1 << 1) | (1 << 9));
+            this.softwareMip = W.or(
+                W.and(this.softwareMip, W.not(writableMip)),
+                W.and(value, writableMip));
+            this._refreshMIP();
+            return;
+        }
         if (number === 0x303) {
             /* This profile implements only delegatable supervisor interrupts: SSIP, STIP, SEIP. */
             this._setCSR(0x303, W.and(value, W.fromUnsigned32((1 << 1) | (1 << 5) | (1 << 9))));
@@ -385,13 +396,22 @@
                 (status.lo & ~0x000c0122) | (value.lo & 0x000c0122)));
             return;
         }
-        if (number === 0x104 || number === 0x144) {
+        if (number === 0x104) {
             var mask = this.csrs[0x303] || W.create(0, 0);
-            var target = number === 0x104 ? 0x304 : 0x344;
-            var current = this.csrs[target] || W.create(0, 0);
-            this._setCSR(target, W.or(
+            var current = this.csrs[0x304] || W.create(0, 0);
+            this._setCSR(0x304, W.or(
                 W.and(current, W.fromUnsigned32(~mask.lo)),
                 W.and(value, mask)));
+            return;
+        }
+        if (number === 0x144) {
+            var delegatedWritableMip = W.and(
+                this.csrs[0x303] || W.create(0, 0),
+                W.fromUnsigned32((1 << 1) | (1 << 9)));
+            this.softwareMip = W.or(
+                W.and(this.softwareMip, W.not(delegatedWritableMip)),
+                W.and(value, delegatedWritableMip));
+            this._refreshMIP();
             return;
         }
         if (number === 0x301 || (number >>> 10) === 3) {
@@ -401,14 +421,18 @@
         if (number === 0x306) value = W.create(0, 0); // No cycle/time/instret/HPM counters are implemented.
         this._setCSR(number, value);
     };
+    RV64VM.prototype._refreshMIP = function () {
+        this._setCSR(0x344, W.or(this.softwareMip, this.hardwareMip));
+    };
     RV64VM.prototype.setInterrupt = function (cause, pending) {
         if (cause !== 1 && cause !== 3 && cause !== 5 && cause !== 7 &&
             cause !== 9 && cause !== 11) {
             throw new Error("Unsupported interrupt cause " + cause);
         }
         var mask = W.fromUnsigned32(1 << cause);
-        var mip = this.csrs[0x344] || W.create(0, 0);
-        this._setCSR(0x344, pending ? W.or(mip, mask) : W.and(mip, W.not(mask)));
+        this.hardwareMip = pending ?
+            W.or(this.hardwareMip, mask) : W.and(this.hardwareMip, W.not(mask));
+        this._refreshMIP();
     };
     RV64VM.prototype._pendingInterrupt = function () {
         var status = this.csrs[0x300] || W.create(0, 0);
