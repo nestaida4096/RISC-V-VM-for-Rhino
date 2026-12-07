@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd -- "\${SCRIPT_DIR}/.." && pwd)"
-WORK_DIR="\${WORK_DIR:-\${REPO_ROOT}/.build-rv64-linux}"
-OUTPUT_DIR="\${OUTPUT_DIR:-\${REPO_ROOT}/dist/rv64-linux}"
-JOBS="\${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}"
-CROSS_COMPILE="\${CROSS_COMPILE:-riscv64-linux-gnu-}"
-MARCH="\${MARCH:-rv64imac_zicsr_zifencei}"
-ABI="\${ABI:-lp64}"
-LINUX_VERSION="\${LINUX_VERSION:-6.12.1}"
-BUSYBOX_VERSION="\${BUSYBOX_VERSION:-1.36.1}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+WORK_DIR="${WORK_DIR:-${REPO_ROOT}/.build-rv64-linux}"
+OUTPUT_DIR="${OUTPUT_DIR:-${REPO_ROOT}/dist/rv64-linux}"
+JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}"
+CROSS_COMPILE="${CROSS_COMPILE:-riscv64-linux-gnu-}"
+MARCH="${MARCH:-rv64imac_zicsr_zifencei}"
+ABI="${ABI:-lp64}"
+LINUX_VERSION="${LINUX_VERSION:-6.12.1}"
+BUSYBOX_VERSION="${BUSYBOX_VERSION:-1.36.1}"
 
-LINUX_ARCHIVE="linux-\${LINUX_VERSION}.tar.xz"
-BUSYBOX_ARCHIVE="busybox-\${BUSYBOX_VERSION}.tar.bz2"
-LINUX_URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/\${LINUX_ARCHIVE}"
-BUSYBOX_URL="https://busybox.net/downloads/\${BUSYBOX_ARCHIVE}"
-LINUX_DIR="\${WORK_DIR}/linux-\${LINUX_VERSION}"
-BUSYBOX_DIR="\${WORK_DIR}/busybox-\${BUSYBOX_VERSION}"
-ROOTFS_DIR="\${WORK_DIR}/rootfs"
+LINUX_ARCHIVE="linux-${LINUX_VERSION}.tar.xz"
+BUSYBOX_ARCHIVE="busybox-${BUSYBOX_VERSION}.tar.bz2"
+LINUX_URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/${LINUX_ARCHIVE}"
+BUSYBOX_URL="https://busybox.net/downloads/${BUSYBOX_ARCHIVE}"
+LINUX_DIR="${WORK_DIR}/linux-${LINUX_VERSION}"
+BUSYBOX_DIR="${WORK_DIR}/busybox-${BUSYBOX_VERSION}"
+ROOTFS_DIR="${WORK_DIR}/rootfs"
 
-log() { printf '[rv64-linux] %s\\n' "$*"; }
-die() { printf '[rv64-linux] ERROR: %s\\n' "$*" >&2; exit 1; }
+log() { printf '[rv64-linux] %s\n' "$*"; }
+die() { printf '[rv64-linux] ERROR: %s\n' "$*" >&2; exit 1; }
 need_command() { command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"; }
 
 download_and_extract() {
@@ -30,23 +30,23 @@ download_and_extract() {
         log "Using existing source tree: $destination"
         return
     fi
-    mkdir -p "\${WORK_DIR}/downloads" "$destination"
-    if [[ ! -s "\${WORK_DIR}/downloads/$archive" ]]; then
+    mkdir -p "${WORK_DIR}/downloads" "$destination"
+    if [[ ! -s "${WORK_DIR}/downloads/$archive" ]]; then
         log "Downloading $archive"
-        curl --fail --location --retry 3 --output "\${WORK_DIR}/downloads/\${archive}.part" "$url"
-        mv "\${WORK_DIR}/downloads/\${archive}.part" "\${WORK_DIR}/downloads/$archive"
+        curl --fail --location --retry 3 --output "${WORK_DIR}/downloads/${archive}.part" "$url"
+        mv "${WORK_DIR}/downloads/${archive}.part" "${WORK_DIR}/downloads/$archive"
     fi
-    tar -xf "\${WORK_DIR}/downloads/$archive" --strip-components=1 -C "$destination"
+    tar -xf "${WORK_DIR}/downloads/$archive" --strip-components=1 -C "$destination"
 }
 
 check_toolchain() {
-    local gcc="\${CROSS_COMPILE}gcc" objcopy="\${CROSS_COMPILE}objcopy"
+    local gcc="${CROSS_COMPILE}gcc" objcopy="${CROSS_COMPILE}objcopy"
     need_command "$gcc"
     need_command "$objcopy"
     local probe object
-    probe="$(mktemp "\${TMPDIR:-/tmp}/rv64-toolchain-check.XXXXXX.c")"
-    object="\${probe%.c}.o"
-    printf 'int rv64_toolchain_probe(void) { return 0; }\\n' > "$probe"
+    probe="$(mktemp "${TMPDIR:-/tmp}/rv64-toolchain-check.XXXXXX.c")"
+    object="${probe%.c}.o"
+    printf 'int rv64_toolchain_probe(void) { return 0; }\n' > "$probe"
     if ! "$gcc" -march="$MARCH" -mabi="$ABI" -c "$probe" -o "$object"; then
         rm -f "$probe" "$object"
         die "Toolchain rejected -march=$MARCH -mabi=$ABI"
@@ -56,15 +56,15 @@ check_toolchain() {
 }
 
 configure_kernel() {
-    log "Configuring Linux \${LINUX_VERSION} for RV64"
+    log "Configuring Linux ${LINUX_VERSION} for RV64"
     make -C "$LINUX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
-    "$LINUX_DIR/scripts/config" --file "$LINUX_DIR/.config" \\
-        --enable 64BIT --enable ARCH_RV64I --disable ARCH_RV32I \\
-        --enable NONPORTABLE --enable MMU --disable SMP \\
-        --enable BLK_DEV_INITRD --enable RD_GZIP --enable PRINTK \\
-        --enable SERIAL_8250 --enable SERIAL_8250_CONSOLE \\
-        --set-val SERIAL_8250_NR_UARTS 1 --set-val SERIAL_8250_RUNTIME_UARTS 1 \\
-        --enable PROC_FS --enable SYSFS --enable DEVTMPFS --enable DEVTMPFS_MOUNT \\
+    "$LINUX_DIR/scripts/config" --file "$LINUX_DIR/.config" \
+        --enable 64BIT --enable ARCH_RV64I --disable ARCH_RV32I \
+        --enable NONPORTABLE --enable MMU --disable SMP \
+        --enable BLK_DEV_INITRD --enable RD_GZIP --enable PRINTK \
+        --enable SERIAL_8250 --enable SERIAL_8250_CONSOLE \
+        --set-val SERIAL_8250_NR_UARTS 1 --set-val SERIAL_8250_RUNTIME_UARTS 1 \
+        --enable PROC_FS --enable SYSFS --enable DEVTMPFS --enable DEVTMPFS_MOUNT \
         --enable BINFMT_ELF --enable SERIAL_EARLYCON
     make -C "$LINUX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
     grep -q '^CONFIG_64BIT=y$' "$LINUX_DIR/.config" || die "CONFIG_64BIT was not enabled"
@@ -74,16 +74,16 @@ configure_kernel() {
 }
 
 build_kernel() {
-    log "Building Linux \${LINUX_VERSION}"
+    log "Building Linux ${LINUX_VERSION}"
     make -C "$LINUX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" Image
     [[ -s "$LINUX_DIR/arch/riscv/boot/Image" ]] || die "Kernel Image was not produced"
 }
 
 build_busybox() {
-    log "Configuring static BusyBox \${BUSYBOX_VERSION}"
+    log "Configuring static BusyBox ${BUSYBOX_VERSION}"
     make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
     sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d' "$BUSYBOX_DIR/.config"
-    printf '%s\\n' 'CONFIG_STATIC=y' >> "$BUSYBOX_DIR/.config"
+    printf '%s\n' 'CONFIG_STATIC=y' >> "$BUSYBOX_DIR/.config"
     make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" oldconfig </dev/null
     grep -q '^CONFIG_STATIC=y$' "$BUSYBOX_DIR/.config" || die "BusyBox static linking is unavailable"
     log "Building BusyBox"
@@ -124,18 +124,18 @@ write_wrappers() {
     cp "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"
     {
         printf '%s' 'var RV64LinuxKernelBase64 = "'
-        base64 "$OUTPUT_DIR/Image" | tr -d '\\n'
-        printf '%s\\n' '";'
+        base64 "$OUTPUT_DIR/Image" | tr -d '\n'
+        printf '%s\n' '";'
         printf '%s' 'var RV64LinuxInitrdBase64 = "'
-        base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\\n'
-        printf '%s\\n' '";'
+        base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\n'
+        printf '%s\n' '";'
     } > "$OUTPUT_DIR/images-base64.js"
     cat > "$OUTPUT_DIR/build-info.txt" <<INFO_EOF
-Linux version: \${LINUX_VERSION}
-BusyBox version: \${BUSYBOX_VERSION}
+Linux version: ${LINUX_VERSION}
+BusyBox version: ${BUSYBOX_VERSION}
 Architecture: RV64IMAC
--march: \${MARCH}
--mabi: \${ABI}
+-march: ${MARCH}
+-mabi: ${ABI}
 Kernel image: Image
 Initramfs: initramfs.cpio.gz
 Kernel load address: 0x80200000
