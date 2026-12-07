@@ -983,6 +983,9 @@
                     if (mpp !== 0 && mpp !== 1 && mpp !== 3) mpp = 0;
                     status = W.create(0, ((status.lo & ~0x1888) |
                         ((status.lo & 0x80) ? 8 : 0) | 0x80) & ~(3 << 11));
+                    /* MPRV applies only to explicit M-mode data accesses. xRET clears it
+                     * whenever the return privilege is below M-mode. */
+                    if (mpp !== 3) status = W.create(status.hi, status.lo & ~(1 << 17));
                     this._setCSR(0x300, status);
                     this.privilege = mpp;
                     next = this.csrs[0x341] || W.create(0, 0);
@@ -990,11 +993,16 @@
                 } else if (ins === 0x10200073) {
                     if (this.privilege < 1) throw new Error("SRET requires S-mode or M-mode");
                     status = this.csrs[0x300] || W.create(0, 0);
+                    if (this.privilege === 1 && ((status.lo >>> 22) & 1)) {
+                        throw new Error("Illegal SRET: blocked by mstatus.TSR");
+                    }
                     var spp = (status.lo >>> 8) & 1;
+                    var sretPrivilege = spp ? 1 : 0;
                     status = W.create(0, ((status.lo & ~0x122) |
                         ((status.lo & 0x20) ? 2 : 0) | 0x20) & ~(1 << 8));
+                    if (sretPrivilege !== 3) status = W.create(status.hi, status.lo & ~(1 << 17));
                     this._setCSR(0x300, status);
-                    this.privilege = spp ? 1 : 0;
+                    this.privilege = sretPrivilege;
                     next = this.csrs[0x141] || W.create(0, 0);
                     value = null;
                 } else if (ins === 0x00100073) {
