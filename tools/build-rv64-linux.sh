@@ -82,8 +82,11 @@ build_kernel() {
 build_busybox() {
     log "Configuring static BusyBox ${BUSYBOX_VERSION}"
     make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
-    sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d' "$BUSYBOX_DIR/.config"
-    printf '%s\n' 'CONFIG_STATIC=y' >> "$BUSYBOX_DIR/.config"
+    # The minimal initramfs does not need the optional traffic-control applet.
+    # BusyBox 1.36.1 tc.c is incompatible with the current cross libc kernel UAPI
+    # headers (legacy CBQ definitions are no longer exposed).
+    sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d; /^# CONFIG_TC is not set$/d; /^CONFIG_TC=/d' "$BUSYBOX_DIR/.config"
+    printf '%s\n' 'CONFIG_STATIC=y' 'CONFIG_TC=n' >> "$BUSYBOX_DIR/.config"
     make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" oldconfig </dev/null
     grep -q '^CONFIG_STATIC=y$' "$BUSYBOX_DIR/.config" || die "BusyBox static linking is unavailable"
     log "Building BusyBox"
