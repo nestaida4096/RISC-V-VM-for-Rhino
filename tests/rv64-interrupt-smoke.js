@@ -46,10 +46,10 @@ mipAccess.setInterrupt(11, true);
 mipAccess.writeCSR(0x344, W.create(-1, -1));
 assertEqual(mipAccess.readCSR(0x344).hi, 0,
     "MIP upper unimplemented bits remain zero");
-assertEqual(mipAccess.readCSR(0x344).lo, 0xaaa,
+assertEqual(mipAccess.readCSR(0x344).lo, 0xa82,
     "MIP combines writable SSIP/SEIP with hardware MTIP/MEIP");
 mipAccess.writeCSR(0x344, W.fromUnsigned32(0));
-assertEqual(mipAccess.readCSR(0x344).lo, (1 << 7) | (1 << 11),
+assertEqual(mipAccess.readCSR(0x344).lo, 0x880,
     "MIP writes cannot clear hardware-pending interrupts");
 
 /* SIP writes are limited to delegated software-writable SSIP and SEIP fields. */
