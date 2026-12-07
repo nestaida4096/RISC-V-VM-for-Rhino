@@ -15,7 +15,13 @@ BUSYBOX_VERSION="${BUSYBOX_VERSION:-1.36.1}"
 LINUX_ARCHIVE="linux-${LINUX_VERSION}.tar.xz"
 BUSYBOX_ARCHIVE="busybox-${BUSYBOX_VERSION}.tar.bz2"
 LINUX_URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/${LINUX_ARCHIVE}"
-BUSYBOX_URL="https://busybox.net/downloads/${BUSYBOX_ARCHIVE}"
+BUSYBOX_URLS=(
+    "https://busybox.net/downloads/${BUSYBOX_ARCHIVE}"
+    "https://sources.buildroot.net/busybox/${BUSYBOX_ARCHIVE}"
+)
+BUSYBOX_SHA256="b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
+KERNEL_CONFIG_REVISION="rv64-linux-config-v1"
+BUSYBOX_CONFIG_REVISION="rv64-busybox-config-v1"
 LINUX_DIR="${WORK_DIR}/linux-${LINUX_VERSION}"
 BUSYBOX_DIR="${WORK_DIR}/busybox-${BUSYBOX_VERSION}"
 ROOTFS_DIR="${WORK_DIR}/rootfs"
@@ -24,21 +30,61 @@ log() { printf '[rv64-linux] %s\n' "$*"; }
 die() { printf '[rv64-linux] ERROR: %s\n' "$*" >&2; exit 1; }
 need_command() { command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"; }
 
+
 download_and_extract() {
-    local url="$1" archive="$2" destination="$3"
-    if [[ -d "$destination" ]]; then
+    local archive="$1" destination="$2" expected_sha256="$3"
+    shift 3
+    local archive_path="${WORK_DIR}/downloads/$archive"
+    if [[ -f "$destination/Makefile" ]]; then
         log "Using existing source tree: $destination"
         return
     fi
+    rm -rf "$destination"
     mkdir -p "${WORK_DIR}/downloads" "$destination"
-    if [[ ! -s "${WORK_DIR}/downloads/$archive" ]]; then
-        log "Downloading $archive"
-        curl --fail --location --retry 3 --output "${WORK_DIR}/downloads/${archive}.part" "$url"
-        mv "${WORK_DIR}/downloads/${archive}.part" "${WORK_DIR}/downloads/$archive"
-    fi
-    tar -xf "${WORK_DIR}/downloads/$archive" --strip-components=1 -C "$destination"
-}
 
+    if [[ -s "$archive_path" && -n "$expected_sha256" ]]; then
+        local cached_sha
+        cached_sha="$(sha256sum "$archive_path" | cut -d ' ' -f 1)"
+        if [[ "$cached_sha" != "$expected_sha256" ]]; then
+            log "Cached archive checksum mismatch; discarding $archive"
+            rm -f "$archive_path"
+        fi
+    fi
+
+    if [[ ! -s "$archive_path" ]]; then
+        local url downloaded=0
+        for url in "$@"; do
+            log "Downloading $archive from $url"
+            rm -f "${archive_path}.part"
+            if curl --fail --location --retry 2 --retry-all-errors \
+                --connect-timeout 20 --max-time 300 \
+                --output "${archive_path}.part" "$url"; then
+                if [[ -n "$expected_sha256" ]]; then
+                    local actual_sha
+                    actual_sha="$(sha256sum "${archive_path}.part" | cut -d ' ' -f 1)"
+                    if [[ "$actual_sha" != "$expected_sha256" ]]; then
+                        log "Checksum mismatch from $url"
+                        rm -f "${archive_path}.part"
+                        continue
+                    fi
+                fi
+                mv "${archive_path}.part" "$archive_path"
+                downloaded=1
+                break
+            fi
+            log "Download failed from $url"
+        done
+        [[ "$downloaded" -eq 1 ]] || die "Unable to download a verified copy of $archive"
+    fi
+
+    if [[ -n "$expected_sha256" ]]; then
+        local actual_sha
+        actual_sha="$(sha256sum "$archive_path" | cut -d ' ' -f 1)"
+        [[ "$actual_sha" == "$expected_sha256" ]] || die "SHA-256 verification failed for $archive"
+    fi
+    tar -xf "$archive_path" --strip-components=1 -C "$destination"
+    [[ -f "$destination/Makefile" ]] || die "Source archive did not produce a Makefile: $archive"
+}
 check_toolchain() {
     local gcc="${CROSS_COMPILE}gcc" objcopy="${CROSS_COMPILE}objcopy"
     need_command "$gcc"
@@ -55,7 +101,15 @@ check_toolchain() {
     log "Cross compiler accepted $MARCH / $ABI"
 }
 
+
 configure_kernel() {
+    local gcc_version fingerprint stamp="${WORK_DIR}/.kernel-config-fingerprint"
+    gcc_version="$("${CROSS_COMPILE}gcc" -dumpfullversion -dumpversion)"
+    fingerprint="${LINUX_VERSION}|${MARCH}|${ABI}|${gcc_version}|${KERNEL_CONFIG_REVISION}"
+    if [[ -s "$LINUX_DIR/.config" && -f "$stamp" && "$(cat "$stamp")" == "$fingerprint" ]]; then
+        log "Kernel configuration unchanged; reusing .config"
+        return
+    fi
     log "Configuring Linux ${LINUX_VERSION} for RV64"
     make -C "$LINUX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
     "$LINUX_DIR/scripts/config" --file "$LINUX_DIR/.config" \
@@ -71,29 +125,37 @@ configure_kernel() {
     grep -q '^CONFIG_ARCH_RV64I=y$' "$LINUX_DIR/.config" || die "CONFIG_ARCH_RV64I was not enabled"
     grep -q '^CONFIG_BLK_DEV_INITRD=y$' "$LINUX_DIR/.config" || die "Initrd support was not enabled"
     grep -q '^CONFIG_SERIAL_8250_CONSOLE=y$' "$LINUX_DIR/.config" || die "8250 console was not enabled"
+    printf '%s' "$fingerprint" > "$stamp"
 }
-
 build_kernel() {
     log "Building Linux ${LINUX_VERSION}"
     make -C "$LINUX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" Image
     [[ -s "$LINUX_DIR/arch/riscv/boot/Image" ]] || die "Kernel Image was not produced"
 }
 
+
 build_busybox() {
-    log "Configuring static BusyBox ${BUSYBOX_VERSION}"
-    make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
-    # The minimal initramfs does not need the optional traffic-control applet.
-    # BusyBox 1.36.1 tc.c is incompatible with the current cross libc kernel UAPI
-    # headers (legacy CBQ definitions are no longer exposed).
-    sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d; /^# CONFIG_TC is not set$/d; /^CONFIG_TC=/d' "$BUSYBOX_DIR/.config"
-    printf '%s\n' 'CONFIG_STATIC=y' '# CONFIG_TC is not set' >> "$BUSYBOX_DIR/.config"
-    make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" oldconfig </dev/null
-    grep -q '^CONFIG_STATIC=y$' "$BUSYBOX_DIR/.config" || die "BusyBox static linking is unavailable"
-    grep -q '^# CONFIG_TC is not set$' "$BUSYBOX_DIR/.config" || die "BusyBox tc applet was not disabled"
-    log "Building BusyBox"
+    local gcc_version fingerprint stamp="${WORK_DIR}/.busybox-config-fingerprint"
+    gcc_version="$("${CROSS_COMPILE}gcc" -dumpfullversion -dumpversion)"
+    fingerprint="${BUSYBOX_VERSION}|${MARCH}|${ABI}|${gcc_version}|${BUSYBOX_CONFIG_REVISION}"
+    if [[ ! -s "$BUSYBOX_DIR/.config" || ! -f "$stamp" || "$(cat "$stamp")" != "$fingerprint" ]]; then
+        log "Configuring static BusyBox ${BUSYBOX_VERSION}"
+        make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
+        # The minimal initramfs does not need the optional traffic-control applet.
+        # BusyBox 1.36.1 tc.c is incompatible with the current cross libc kernel UAPI
+        # headers (legacy CBQ definitions are no longer exposed).
+        sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d; /^# CONFIG_TC is not set$/d; /^CONFIG_TC=/d' "$BUSYBOX_DIR/.config"
+        printf '%s\n' 'CONFIG_STATIC=y' '# CONFIG_TC is not set' >> "$BUSYBOX_DIR/.config"
+        make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" oldconfig </dev/null
+        grep -q '^CONFIG_STATIC=y$' "$BUSYBOX_DIR/.config" || die "BusyBox static linking is unavailable"
+        grep -q '^# CONFIG_TC is not set$' "$BUSYBOX_DIR/.config" || die "BusyBox tc applet was not disabled"
+        printf '%s' "$fingerprint" > "$stamp"
+    else
+        log "BusyBox configuration unchanged; reusing .config"
+    fi
+    log "Building BusyBox (incremental)"
     make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
 }
-
 create_initramfs() {
     log "Creating initramfs"
     rm -rf "$ROOTFS_DIR"
@@ -153,9 +215,10 @@ main() {
         need_command "$cmd"
     done
     check_toolchain
+    need_command sha256sum
     mkdir -p "$WORK_DIR/downloads" "$OUTPUT_DIR"
-    download_and_extract "$LINUX_URL" "$LINUX_ARCHIVE" "$LINUX_DIR"
-    download_and_extract "$BUSYBOX_URL" "$BUSYBOX_ARCHIVE" "$BUSYBOX_DIR"
+    download_and_extract "$LINUX_ARCHIVE" "$LINUX_DIR" "" "$LINUX_URL"
+    download_and_extract "$BUSYBOX_ARCHIVE" "$BUSYBOX_DIR" "$BUSYBOX_SHA256" "${BUSYBOX_URLS[@]}"
     configure_kernel
     build_kernel
     build_busybox
