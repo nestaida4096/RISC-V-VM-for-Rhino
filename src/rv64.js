@@ -339,6 +339,17 @@
         if ((number >= 0x323 && number <= 0x33f) ||
             (number >= 0xb03 && number <= 0xb1f)) return; // HPM counters/events are hardwired read-only zero.
         if (number >= 0x7a0 && number <= 0x7a4) return; // No trigger module is implemented.
+        if (number === 0x305 || number === 0x105) {
+            /* mtvec/stvec implement Direct (0) and Vectored (1); 2 and 3 are reserved. */
+            if ((value.lo & 3) > 1) value = W.create(value.hi, value.lo & ~3);
+            this._setCSR(number, value);
+            return;
+        }
+        if (number === 0x341 || number === 0x141) {
+            /* IALIGN=16 with the C extension: EPC bit 0 is architecturally zero. */
+            this._setCSR(number, W.create(value.hi, value.lo & ~1));
+            return;
+        }
         if (number === 0x180) {
             var mode = (value.hi >>> 28) & 15;
             // Unsupported SATP.MODE values are WARL: writes have no effect.
