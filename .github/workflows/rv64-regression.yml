@@ -27,13 +27,29 @@ jobs:
             binutils-riscv64-linux-gnu libelf-dev libssl-dev \
             python3 device-tree-compiler xz-utils
 
-      - name: Set up GraalJS
+      - name: Set up GraalVM JDK
         uses: graalvm/setup-graalvm@v1
         with:
           distribution: graalvm-community
           java-version: '17'
-          components: 'js'
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install GraalJS component with network retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            echo "Installing GraalJS (attempt ${attempt}/5)"
+            if "${GRAALVM_HOME}/bin/gu" --non-interactive install --no-progress js; then
+              break
+            fi
+            if [ "${attempt}" -eq 5 ]; then
+              echo "GraalJS installation failed after 5 attempts."
+              exit 1
+            fi
+            sleep 15
+          done
+          "${GRAALVM_HOME}/bin/gu" list
 
       - name: Verify toolchains
         run: |
