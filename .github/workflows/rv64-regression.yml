@@ -24,7 +24,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential cpio flex gcc-riscv64-linux-gnu \
-            binutils-riscv64-linux-gnu libelf-dev libssl-dev \
+            binutils-riscv64-linux-gnu libc6-dev-riscv64-cross \
+            libelf-dev libssl-dev \
             python3 device-tree-compiler xz-utils
 
       - name: Install GraalJS Community standalone runtime
