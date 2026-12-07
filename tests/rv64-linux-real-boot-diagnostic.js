@@ -454,6 +454,13 @@ var zeroFillLoop = {
     last: null,
     samples: []
 };
+/*
+ * The latest bounded boot spends most sampled instructions in Linux
+ * __memset. At the identified RV64 unrolled-loop branch, capture its
+ * destination cursor and end pointer to distinguish slow progress from
+ * a non-advancing loop. This is diagnostic-only and bounded.
+ */
+var memsetLoopTrace = { hits: 0, first: null, last: null, samples: [] };
 var linuxInitReached = false;
 for (steps = 0; steps < maxSteps; steps++) {
     /*
@@ -486,6 +493,27 @@ for (steps = 0; steps < maxSteps; steps++) {
      * Capture its loop bound registers without retaining an unbounded trace.
      * PC 0x802010b8 is the observed bne x13,x14,-6 instruction.
      */
+    if ((pcBeforeStep.hi >>> 0) === 0xffffffff &&
+        (pcBeforeStep.lo >>> 0) === 0x8097cde8 &&
+        instructionBeforeStep === 0xf6d2eee3) {
+        var memsetState = {
+            step: steps,
+            pc: W.create(pcBeforeStep.hi, pcBeforeStep.lo),
+            destinationCursor: readRegister(5),  // t0
+            endAddress: readRegister(13),        // a3
+            requestedLength: readRegister(12),   // a2
+            fillValue: readRegister(11)          // a1
+        };
+        memsetLoopTrace.hits++;
+        if (!memsetLoopTrace.first) memsetLoopTrace.first = memsetState;
+        memsetLoopTrace.last = memsetState;
+        if (memsetLoopTrace.samples.length < 8 ||
+            (memsetLoopTrace.hits % 4096) === 0) {
+            if (memsetLoopTrace.samples.length < 24) {
+                memsetLoopTrace.samples.push(memsetState);
+            }
+        }
+    }
     if (zeroFillLoopAddress && W.equal(pcBeforeStep, zeroFillLoopAddress)) {
         var zeroFillState = {
             step: steps,
@@ -668,6 +696,29 @@ if (zeroFillLoop.first) {
             " x13=" + wordHex(zeroFillSample.x13) +
             " x14=" + wordHex(zeroFillSample.x14));
     }
+}
+print("Linux __memset loop branch hits=" + memsetLoopTrace.hits);
+if (memsetLoopTrace.first) {
+    var memsetFirst = memsetLoopTrace.first;
+    var memsetLast = memsetLoopTrace.last;
+    print("  first: step=" + memsetFirst.step +
+        " t0=" + wordHex(memsetFirst.destinationCursor) +
+        " end=" + wordHex(memsetFirst.endAddress) +
+        " length=" + wordHex(memsetFirst.requestedLength));
+    print("  last: step=" + memsetLast.step +
+        " t0=" + wordHex(memsetLast.destinationCursor) +
+        " end=" + wordHex(memsetLast.endAddress) +
+        " length=" + wordHex(memsetLast.requestedLength));
+    for (var memsetIndex = 0; memsetIndex < memsetLoopTrace.samples.length; memsetIndex++) {
+        var memsetSample = memsetLoopTrace.samples[memsetIndex];
+        print("  sample: hit=" + (memsetIndex + 1) +
+            " step=" + memsetSample.step +
+            " t0=" + wordHex(memsetSample.destinationCursor) +
+            " end=" + wordHex(memsetSample.endAddress) +
+            " length=" + wordHex(memsetSample.requestedLength));
+    }
+} else {
+    print("  branch PC/instruction signature not observed");
 }
 print("MRET executions captured=" + sbiReturnEvents.length);
 print("OpenSBI/CPU trap trace=" + openSbiTrapEvents.length);
