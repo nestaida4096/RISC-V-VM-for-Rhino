@@ -103,7 +103,7 @@ jobs:
               esac
 
               echo "===== START $test ====="
-              if "${JS_BIN}" --polyglot --experimental-options --js.nashorn-compat "$test"; then
+              if "${JS_BIN}" --experimental-options --js.nashorn-compat "$test"; then
                 echo "===== PASS $test ====="
                 passed=$((passed + 1))
               else
@@ -141,7 +141,7 @@ jobs:
           echo "=== Targeted OpenSBI CSR/trap diagnostic ===" | tee "$log_file"
           echo "Branch: ${GITHUB_REF}" | tee -a "$log_file"
           echo "Commit: ${GITHUB_SHA}" | tee -a "$log_file"
-          if "${JS_BIN}" --polyglot --experimental-options --js.nashorn-compat tests/rv64-opensbi-upstream-smoke.js 2>&1 | tee -a "$log_file"; then
+          if "${JS_BIN}" --experimental-options --js.nashorn-compat tests/rv64-opensbi-upstream-smoke.js 2>&1 | tee -a "$log_file"; then
             echo "diagnostic_exit=0" >> "$GITHUB_OUTPUT"
           else
             status=${PIPESTATUS[0]}
