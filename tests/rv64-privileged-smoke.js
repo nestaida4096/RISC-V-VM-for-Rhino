@@ -142,6 +142,44 @@ fault.run(2);
 assertEqual(fault.regs[2].lo, 4, "load address misaligned cause");
 assertEqual(W.toHex(fault.readCSR(0x343)), "0x0000000000000001", "load fault address mtval");
 
+/* MEDELEG exposes only exception causes implemented by this profile. */
+var medelegWarl = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+medelegWarl.writeCSR(0x302, W.create(-1, -1));
+assertEqual(medelegWarl.readCSR(0x302).lo >>> 0, 0x0000b3ff,
+    "medeleg retains only supported delegatable exception causes");
+assertEqual(medelegWarl.readCSR(0x302).hi, 0,
+    "medeleg unsupported upper causes are read-only zero");
+
+/* TVM blocks S-mode SATP reads and writes, but not M-mode accesses. */
+var tvmSatpValue = W.create(0x80000000, 0x00012345);
+var tvmRead = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+tvmRead.writeCSR(0x305, W.fromUnsigned32(0x1100));
+tvmRead.writeCSR(0x180, tvmSatpValue);
+tvmRead.writeCSR(0x300, W.fromUnsigned32(1 << 20));
+var tvmReadInstruction = csr(0x180, 0, 2, 1); // CSRRS x1,satp,x0
+tvmRead.store32(W.fromUnsigned32(0x1000), tvmReadInstruction);
+tvmRead.pc = W.fromUnsigned32(0x1000);
+tvmRead.step();
+assertEqual(tvmRead.lastTrap.cause, 2, "TVM blocks S-mode SATP read");
+assertEqual(tvmRead.lastTrap.from, 1, "TVM SATP read traps from S-mode");
+assertEqual(tvmRead.privilege, 3, "TVM SATP read trap enters M-mode");
+assertEqual(W.toHex(tvmRead.readCSR(0x180)), W.toHex(tvmSatpValue),
+    "TVM SATP read leaves SATP unchanged");
+
+var tvmWrite = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+tvmWrite.writeCSR(0x305, W.fromUnsigned32(0x1100));
+tvmWrite.writeCSR(0x180, tvmSatpValue);
+tvmWrite.writeCSR(0x300, W.fromUnsigned32(1 << 20));
+tvmWrite.regs[1] = W.create(0x80000000, 0x00054321);
+var tvmWriteInstruction = csr(0x180, 1, 1, 0); // CSRRW x0,satp,x1
+tvmWrite.store32(W.fromUnsigned32(0x1000), tvmWriteInstruction);
+tvmWrite.pc = W.fromUnsigned32(0x1000);
+tvmWrite.step();
+assertEqual(tvmWrite.lastTrap.cause, 2, "TVM blocks S-mode SATP write");
+assertEqual(tvmWrite.lastTrap.from, 1, "TVM SATP write traps from S-mode");
+assertEqual(W.toHex(tvmWrite.readCSR(0x180)), W.toHex(tvmSatpValue),
+    "TVM SATP write leaves SATP unchanged");
+
 /* Unsupported CSR accesses must raise illegal-instruction exceptions. */
 var badCsr = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 badCsr.writeCSR(0x305, W.fromUnsigned32(0x1100));
