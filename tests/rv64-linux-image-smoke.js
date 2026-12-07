@@ -97,6 +97,20 @@ var dtb = [];
 for (var i = 0; i < prepared.dtbSize; i++) {
     dtb.push(byteAt(machine.vm, prepared.dtbAddress, i));
 }
+function readBe32(bytes, offset) {
+    return (((bytes[offset] & 255) << 24) |
+        ((bytes[offset + 1] & 255) << 16) |
+        ((bytes[offset + 2] & 255) << 8) |
+        (bytes[offset + 3] & 255)) >>> 0;
+}
+var reserveMapOffset = readBe32(dtb, 16);
+var structureOffset = readBe32(dtb, 8);
+eq(structureOffset, reserveMapOffset + 16,
+    "DTB structure begins after one complete 16-byte reserve-map terminator");
+for (var reserveByte = 0; reserveByte < 16; reserveByte++) {
+    eq(dtb[reserveMapOffset + reserveByte], 0,
+        "DTB reserve-map terminator byte " + reserveByte + " is zero");
+}
 function hasAscii(bytes, value) {
     for (var p = 0; p <= bytes.length - value.length; p++) {
         var match = true;
