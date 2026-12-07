@@ -74,6 +74,7 @@ download_and_extract() {
             fi
             log "Download failed from $url"
         done
+        rm -f "${archive_path}.part"
         [[ "$downloaded" -eq 1 ]] || die "Unable to download a verified copy of $archive"
     fi
 
@@ -102,6 +103,7 @@ check_toolchain() {
 }
 
 
+
 configure_kernel() {
     local gcc_version fingerprint stamp="${WORK_DIR}/.kernel-config-fingerprint"
     gcc_version="$("${CROSS_COMPILE}gcc" -dumpfullversion -dumpversion)"
@@ -109,6 +111,10 @@ configure_kernel() {
     if [[ -s "$LINUX_DIR/.config" && -f "$stamp" && "$(cat "$stamp")" == "$fingerprint" ]]; then
         log "Kernel configuration unchanged; reusing .config"
         return
+    fi
+    if [[ -f "$stamp" ]]; then
+        log "Kernel build configuration/toolchain changed; cleaning generated objects"
+        make -C "$LINUX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" clean
     fi
     log "Configuring Linux ${LINUX_VERSION} for RV64"
     make -C "$LINUX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
@@ -126,12 +132,12 @@ configure_kernel() {
     grep -q '^CONFIG_BLK_DEV_INITRD=y$' "$LINUX_DIR/.config" || die "Initrd support was not enabled"
     grep -q '^CONFIG_SERIAL_8250_CONSOLE=y$' "$LINUX_DIR/.config" || die "8250 console was not enabled"
     printf '%s' "$fingerprint" > "$stamp"
-}
-build_kernel() {
+}build_kernel() {
     log "Building Linux ${LINUX_VERSION}"
     make -C "$LINUX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" Image
     [[ -s "$LINUX_DIR/arch/riscv/boot/Image" ]] || die "Kernel Image was not produced"
 }
+
 
 
 build_busybox() {
@@ -139,6 +145,10 @@ build_busybox() {
     gcc_version="$("${CROSS_COMPILE}gcc" -dumpfullversion -dumpversion)"
     fingerprint="${BUSYBOX_VERSION}|${MARCH}|${ABI}|${gcc_version}|${BUSYBOX_CONFIG_REVISION}"
     if [[ ! -s "$BUSYBOX_DIR/.config" || ! -f "$stamp" || "$(cat "$stamp")" != "$fingerprint" ]]; then
+        if [[ -f "$stamp" ]]; then
+            log "BusyBox build configuration/toolchain changed; cleaning generated objects"
+            make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" clean
+        fi
         log "Configuring static BusyBox ${BUSYBOX_VERSION}"
         make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
         # The minimal initramfs does not need the optional traffic-control applet.
@@ -157,6 +167,14 @@ build_busybox() {
     make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
 }
 create_initramfs() {
+    local fingerprint stamp="${WORK_DIR}/.initramfs-fingerprint"
+    [[ -x "$BUSYBOX_DIR/busybox" ]] || die "BusyBox binary is missing"
+    fingerprint="$(sha256sum "$BUSYBOX_DIR/busybox" | cut -d ' ' -f 1)|rv64-initramfs-v1"
+    if [[ -s "$OUTPUT_DIR/initramfs.cpio.gz" && -f "$ROOTFS_DIR/init" && -f "$stamp" && "$(cat "$stamp")" == "$fingerprint" ]]; then
+        log "Initramfs unchanged; reusing cached archive"
+        return
+    fi
+
     log "Creating initramfs"
     rm -rf "$ROOTFS_DIR"
     mkdir -p "$ROOTFS_DIR"/{bin,sbin,etc,proc,sys,dev,root,tmp}
@@ -183,19 +201,31 @@ INIT_EOF
     (cd "$ROOTFS_DIR" && find . -print0 | sort -z | cpio --null -o --format=newc --owner=0:0) |
         gzip -9 > "$OUTPUT_DIR/initramfs.cpio.gz"
     [[ -s "$OUTPUT_DIR/initramfs.cpio.gz" ]] || die "initramfs archive was not created"
+    printf '%s' "$fingerprint" > "$stamp"
 }
 
 write_wrappers() {
     mkdir -p "$OUTPUT_DIR"
-    cp "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"
-    {
-        printf '%s' 'var RV64LinuxKernelBase64 = "'
-        base64 "$OUTPUT_DIR/Image" | tr -d '\n'
-        printf '%s\n' '";'
-        printf '%s' 'var RV64LinuxInitrdBase64 = "'
-        base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\n'
-        printf '%s\n' '";'
-    } > "$OUTPUT_DIR/images-base64.js"
+    if [[ ! -s "$OUTPUT_DIR/Image" ]] || ! cmp -s "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"; then
+        cp "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"
+    fi
+
+    local fingerprint stamp="${WORK_DIR}/.wrapper-fingerprint"
+    fingerprint="$(sha256sum "$OUTPUT_DIR/Image" "$OUTPUT_DIR/initramfs.cpio.gz" | sha256sum | cut -d ' ' -f 1)"
+    if [[ ! -s "$OUTPUT_DIR/images-base64.js" || ! -f "$stamp" || "$(cat "$stamp")" != "$fingerprint" ]]; then
+        {
+            printf '%s' 'var RV64LinuxKernelBase64 = "'
+            base64 "$OUTPUT_DIR/Image" | tr -d '\n'
+            printf '%s\n' '";'
+            printf '%s' 'var RV64LinuxInitrdBase64 = "'
+            base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\n'
+            printf '%s\n' '";'
+        } > "$OUTPUT_DIR/images-base64.js"
+        printf '%s' "$fingerprint" > "$stamp"
+    else
+        log "Base64 image wrapper unchanged; reusing cached file"
+    fi
+
     cat > "$OUTPUT_DIR/build-info.txt" <<INFO_EOF
 Linux version: ${LINUX_VERSION}
 BusyBox version: ${BUSYBOX_VERSION}
@@ -208,10 +238,9 @@ Kernel load address: 0x80200000
 Initramfs placement: selected by RV64LinuxImage within 128 MiB RAM
 INFO_EOF
 }
-
 main() {
     [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
-    for cmd in curl tar make sed grep find sort cpio gzip mknod cp chmod rm mkdir bc bison flex perl python3 base64; do
+    for cmd in curl tar make sed grep find sort cpio gzip mknod cp cmp chmod rm mkdir bc bison flex perl python3 base64; do
         need_command "$cmd"
     done
     check_toolchain
