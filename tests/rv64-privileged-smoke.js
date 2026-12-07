@@ -88,6 +88,7 @@ mretMprv.pc = W.fromUnsigned32(0x1000);
 mretMprv.step();
 assertEqual(mretMprv.privilege, 1, "MRET restores S-mode");
 assertEqual((mretMprv.readCSR(0x300).lo >>> 17) & 1, 0, "MRET clears MPRV when returning below M-mode");
+assertEqual(mretMprv.readCSR(0x300).hi, 0x0000000a, "MRET preserves RV64 SXL/UXL fields");
 
 /* SRET returning to U-mode must clear MPRV. */
 var sretMprv = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
@@ -98,6 +99,7 @@ sretMprv.pc = W.fromUnsigned32(0x1000);
 sretMprv.step();
 assertEqual(sretMprv.privilege, 0, "SRET restores U-mode");
 assertEqual((sretMprv.readCSR(0x300).lo >>> 17) & 1, 0, "SRET clears MPRV when returning below M-mode");
+assertEqual(sretMprv.readCSR(0x300).hi, 0x0000000a, "SRET preserves RV64 SXL/UXL fields");
 
 /* TSR blocks SRET only when SRET is executed in S-mode. */
 var tsr = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
