@@ -148,6 +148,18 @@ vm.loadProgram([atomic(0, 4, 3, 1, 2, 0, 0)]);
 vm.step();
 eq(vm.readCSR(0x342).lo, 6, "misaligned AMO.W store-address-misaligned trap");
 
+/* An LR physical access failure is a load access fault (cause 5), not store/AMO (cause 7). */
+vm = makeVm();
+vm.regs[1] = W.fromUnsigned32(0x20000); // Outside configured guest RAM.
+vm.writeCSR(0x305, W.fromUnsigned32(0x1100));
+vm.store32(W.fromUnsigned32(0x1100), (0x342 << 20) | (2 << 12) | (2 << 7) | 0x73);
+vm.store32(W.fromUnsigned32(0x1104), (0x343 << 20) | (2 << 12) | (3 << 7) | 0x73);
+vm.store32(W.fromUnsigned32(0x1108), 0x00100073);
+vm.loadProgram([atomic(2, 8, 3, 1, 0, 0, 0)]);
+vm.run(3);
+eq(vm.regs[2].lo, 5, "LR.D access failure uses load access fault cause");
+eq(W.toHex(vm.readCSR(0x343)), "0x0000000000020000", "LR.D access fault mtval");
+
 /* Reserved LR and AMO encodings trap as illegal instructions. */
 vm = makeVm();
 vm.regs[1] = W.fromUnsigned32(0x1800);
