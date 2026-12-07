@@ -144,6 +144,12 @@ vm.step();
 eq(vm.readCSR(0x342).lo, 2, "reserved C encoding illegal-instruction trap");
 eq(vm.readCSR(0x343).lo, 0, "reserved C encoding mtval");
 
+/* C.LUI with rd=x0 and zero immediate is reserved, unlike the nonzero HINT form. */
+vm = makeVm();
+put16(vm, 0x1000, 0x6001);
+vm.step();
+eq(vm.readCSR(0x342).lo, 2, "reserved C.LUI x0,0 raises illegal-instruction trap");
+
 /* IALIGN is 16 bits when C is present. */
 vm = makeVm();
 put16(vm, 0x1000, 0x0001);
