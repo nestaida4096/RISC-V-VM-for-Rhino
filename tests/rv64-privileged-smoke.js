@@ -180,6 +180,25 @@ assertEqual(tvmWrite.lastTrap.from, 1, "TVM SATP write traps from S-mode");
 assertEqual(W.toHex(tvmWrite.readCSR(0x180)), W.toHex(tvmSatpValue),
     "TVM SATP write leaves SATP unchanged");
 
+/* CSR address privilege encoding is enforced for U-mode and S-mode accesses. */
+var userCsrPrivilege = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 0 });
+userCsrPrivilege.writeCSR(0x305, W.fromUnsigned32(0x1100));
+var userSstatusInstruction = csr(0x100, 0, 2, 1); // CSRRS x1,sstatus,x0
+userCsrPrivilege.store32(W.fromUnsigned32(0x1000), userSstatusInstruction);
+userCsrPrivilege.pc = W.fromUnsigned32(0x1000);
+userCsrPrivilege.step();
+assertEqual(userCsrPrivilege.lastTrap.cause, 2, "U-mode cannot read S-mode sstatus");
+assertEqual(userCsrPrivilege.lastTrap.from, 0, "U-mode CSR privilege trap origin");
+
+var supervisorCsrPrivilege = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+supervisorCsrPrivilege.writeCSR(0x305, W.fromUnsigned32(0x1100));
+var supervisorMstatusInstruction = csr(0x300, 0, 2, 1); // CSRRS x1,mstatus,x0
+supervisorCsrPrivilege.store32(W.fromUnsigned32(0x1000), supervisorMstatusInstruction);
+supervisorCsrPrivilege.pc = W.fromUnsigned32(0x1000);
+supervisorCsrPrivilege.step();
+assertEqual(supervisorCsrPrivilege.lastTrap.cause, 2, "S-mode cannot read M-mode mstatus");
+assertEqual(supervisorCsrPrivilege.lastTrap.from, 1, "S-mode CSR privilege trap origin");
+
 /* Unsupported CSR accesses must raise illegal-instruction exceptions. */
 var badCsr = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 badCsr.writeCSR(0x305, W.fromUnsigned32(0x1100));
