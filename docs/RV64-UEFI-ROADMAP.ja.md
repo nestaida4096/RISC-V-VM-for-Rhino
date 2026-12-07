@@ -109,4 +109,6 @@ VirtIO GPU、VirtIO Sound、キーボード／マウス、GUI設定画面はStag
 - tests/rv64-opensbi-linux-handoff-smoke.jsを追加。合成M-mode firmwareがmepcとmstatus.MPPを設定してMRETし、S-modeカーネルコードがMMIO UARTへ文字を出力する統合経路を検証する。このテストはファームウェア命令実行・S-mode遷移・UART経路を確認するもので、上流OpenSBIバイナリやLinuxカーネルの起動確認ではない。GraalJS実行確認待ち。
 - Stage 3～4は未完了。上流OpenSBI実バイナリでの起動、SBI extension呼び出しの実動作、Linux実カーネルの起動、VirtIO Block、ISO解析、EDK2起動、UEFI変数ストアは未確認または未実装。現行RV64 CPUは命令・CSR仕様の部分実装であり、実際のOpenSBIビルドが要求する命令拡張を満たす保証はない。
 
+- Actionsで再現可能なLinux実起動診断を行うため、`tools/build-rv64-linux.sh` を追加。Linux 6.12.1／BusyBox 1.36.1をRV64IMAC／LP64でビルドし、initramfsとGraalJS用Base64 wrapperを生成する。OpenSBI v1.5.1のビルドと合わせて `.github/workflows/rv64-regression.yml` から実行できるようにした。Workflowは `workflow_dispatch` のみで起動し、自動実行・Actionsの起動は行っていない。
+- `tests/rv64-linux-real-boot-diagnostic.js` は、カーネル命令列からゼロ初期化ループを検出し、x13／x14の初期値・最終値・進行サンプルを記録する。ActionsではRV64回帰テスト、OpenSBI／Linuxイメージ生成、Linux initramfs到達判定、診断ログとビルド設定のArtifacts保存を一括で行う構成。初回Workflow実行前のため、ビルド・起動の成功は未確認。
 - 上流OpenSBI実バイナリ検証の準備として、`tools/build-opensbi-fw-jump.sh` を追加。OpenSBI v1.5.1 generic platformをRV64IMAC／LP64、FW_TEXT_START=0x80000000、FW_JUMP_OFFSET=0x200000でビルドし、FDTは起動時のa1を引き継ぐ設定とする。`tests/rv64-opensbi-upstream-smoke.js` は生成された `dist/opensbi/fw_jump.elf` をGraalJS Java NIO経由で読み込み、ELF64検証・PT_LOAD配置・DTB生成・実ファームウェア実行・S-modeへのハンドオフを検査する。ビルドおよび実バイナリ実行はまだユーザー環境で未確認。実行時に最初に現れる未対応命令／CSRを診断し、実際のトレースに基づいて不足機能を追加する。
