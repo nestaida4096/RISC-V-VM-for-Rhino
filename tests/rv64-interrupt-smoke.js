@@ -13,6 +13,16 @@ function csr(csrNumber, rs1, funct3, rd) {
 }
 var W = RV64Word;
 
+/* MIDELEG exposes only the implemented delegatable supervisor interrupt causes. */
+var delegationMask = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
+delegationMask.writeCSR(0x303, W.create(-1, -1));
+assertEqual(delegationMask.readCSR(0x303).hi, 0, "MIDELEG upper reserved bits read as zero");
+assertEqual(delegationMask.readCSR(0x303).lo, 0x222,
+    "MIDELEG supports SSIP, STIP and SEIP only");
+delegationMask.writeCSR(0x303, W.fromUnsigned32(1 << 11));
+assertEqual(delegationMask.readCSR(0x303).lo, 0,
+    "MIDELEG machine external interrupt bit is read-only zero");
+
 /* M-mode external interrupt: MIE, mie.MEIE and mip.MEIP are all required. */
 var machine = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 machine.writeCSR(0x305, W.fromUnsigned32(0x1100));
