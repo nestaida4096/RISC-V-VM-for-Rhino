@@ -413,11 +413,14 @@ var fault = null;
 var trapCounts = {};
 var openSbiTrapEvents = [];
 var beforeTrapCount, trap;
+var uartLengthAtLastCheck = vm.output.length;
+var linuxInitReached = false;
 for (steps = 0; steps < maxSteps; steps++) {
-    /* The first S-mode page fault may be the intentional low-to-high
-     * virtual-address transition. Execute 64 more instructions to observe
-     * whether the high-address trap vector is mapped and resumes. */
-    if (fault && postFaultSteps >= 64) break;
+    /*
+     * Keep running after the first S-mode fault. Linux may use the faulting
+     * low address to enter its high-half mapping; stopping here falsely
+     * reports a normal transition as a boot failure.
+     */
     if (fault) postFaultSteps++;
     if (vm.privilege === 1 && W.equal(vm.pc, bootInfo.kernelEntry)) handedOff = true;
     beforeTrapCount = vm.trapCount || 0;
@@ -479,7 +482,20 @@ for (steps = 0; steps < maxSteps; steps++) {
              * high-half alias and allow Linux to continue its MMU transition. */
         }
     }
+    /*
+     * UART output is append-only. Check only when it changes, avoiding a
+     * full-buffer scan on every emulated instruction. The kernel message
+     * "Run /init as init process" is the requested initramfs handoff point.
+     */
+    if (vm.output.length !== uartLengthAtLastCheck) {
+        uartLengthAtLastCheck = vm.output.length;
+        if (vm.output.indexOf("Run /init as init process") >= 0) {
+            linuxInitReached = true;
+            break;
+        }
+    }
 }
+print("linuxInitReached=" + linuxInitReached);
 print("steps=" + steps +
     " postFaultSteps=" + postFaultSteps +
     " handedOff=" + handedOff +
