@@ -417,7 +417,12 @@
         if (number === 0x301 || (number >>> 10) === 3) {
             throw new Error("Write to read-only CSR 0x" + number.toString(16));
         }
-        if (number === 0x300) value = W.create(0x0000000a, value.lo & 0x007e19aa);
+        if (number === 0x300) {
+            var mppField = (value.lo >>> 11) & 3;
+            /* This profile supports U, S and M; reserved MPP=2 is coerced to U. */
+            if (mppField === 2) value = W.create(value.hi, value.lo & ~(3 << 11));
+            value = W.create(0x0000000a, value.lo & 0x007e19aa);
+        }
         if (number === 0x306) value = W.create(0, 0); // No cycle/time/instret/HPM counters are implemented.
         this._setCSR(number, value);
     };
