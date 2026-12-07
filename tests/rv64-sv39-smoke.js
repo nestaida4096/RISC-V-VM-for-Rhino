@@ -58,6 +58,21 @@ vm.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32((5 << 10) | 0x0c7)); // V,
 vm.sfenceVMA(va, null);
 assertThrows(function () { vm.translateSv39(va, "load"); }, 13, "U-mode supervisor-page protection");
 
+/* Non-leaf PTE U, A and D bits are reserved and must be zero. */
+var nonLeafReserved = [0x10, 0x40, 0x80];
+var nonLeafNames = ["U", "A", "D"];
+var nonLeafIndex;
+for (nonLeafIndex = 0; nonLeafIndex < nonLeafReserved.length; nonLeafIndex++) {
+    vm.store64(W.fromUnsigned32(0x2000),
+        W.fromUnsigned32((3 << 10) | 1 | nonLeafReserved[nonLeafIndex]));
+    vm.sfenceVMA(null, null);
+    assertThrows(function () {
+        vm.translateSv39(W.fromUnsigned32(0x4000), "load");
+    }, 13, "non-leaf PTE reserved " + nonLeafNames[nonLeafIndex] + " bit");
+}
+vm.store64(W.fromUnsigned32(0x2000), W.fromUnsigned32((3 << 10) | 1));
+vm.sfenceVMA(null, null);
+
 /* Invalid PTE produces a load page fault. */
 vm.store64(W.fromUnsigned32(0x4020), W.fromUnsigned32(0));
 vm.sfenceVMA(va, null);
