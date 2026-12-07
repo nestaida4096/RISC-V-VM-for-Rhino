@@ -443,7 +443,14 @@ for (steps = 0; steps < maxSteps; steps++) {
     traceKernelSetup();
     var privilegeBeforeStep = vm.privilege;
     var instructionBeforeStep = 0;
-    try { instructionBeforeStep = vm.load32(pcBeforeStep) >>> 0; } catch (ignoredInstructionRead) {}
+    try {
+        /* PC is virtual in S-mode. Decode the trace instruction from the same
+         * translated physical address used by the CPU fetch path; vm.load32(PC)
+         * alone incorrectly reads the physical address space for high-half PCs. */
+        var traceInstructionAddress = originalTranslateAddress.call(vm,
+            pcBeforeStep, "fetch");
+        instructionBeforeStep = vm.load32(traceInstructionAddress) >>> 0;
+    } catch (ignoredInstructionRead) {}
     var sbiCallBefore = privilegeBeforeStep === 1 &&
         instructionBeforeStep === 0x00000073 ? {
             pc: pcBeforeStep,
