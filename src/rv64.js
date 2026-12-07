@@ -536,8 +536,8 @@
     RV64VM.prototype._loadVirtual8 = function (address) {
         return this.load8(this._translateAddress(address, "load"));
     };
-    RV64VM.prototype._loadVirtual16 = function (address) {
-        return this.load16(this._translateAddress(address, "fetch"));
+    RV64VM.prototype._loadVirtual16 = function (address, access) {
+        return this.load16(this._translateAddress(address, access || "load"));
     };
     RV64VM.prototype._loadVirtual32 = function (address, access) {
         return this.load32(this._translateAddress(address, access || "load"));
@@ -737,13 +737,13 @@
                 return true;
             }
             fetchAddress = pc;
-            firstHalf = this._loadVirtual16(fetchAddress);
+            firstHalf = this._loadVirtual16(fetchAddress, "fetch");
             if ((firstHalf & 3) !== 3) {
                 instructionLength = 2;
                 rawInstruction = firstHalf;
             } else {
                 fetchAddress = W.add(pc, W.fromUnsigned32(2));
-                rawInstruction = firstHalf | (this._loadVirtual16(fetchAddress) << 16);
+                rawInstruction = firstHalf | (this._loadVirtual16(fetchAddress, "fetch") << 16);
             }
             var decodeSlot, decodeEntry;
             if (this._decodeCacheEnabled) {
