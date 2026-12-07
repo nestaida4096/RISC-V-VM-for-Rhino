@@ -98,9 +98,323 @@ build_kernel() {
 build_busybox() {
     log "Configuring static BusyBox ${BUSYBOX_VERSION}"
     make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" defconfig
-    "$BUSYBOX_DIR/scripts/config" --file "$BUSYBOX_DIR/.config" --enable STATIC
+    if grep -q '^# CONFIG_STATIC is not set
+    log "Building BusyBox"
+    make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
+}
+
+create_initramfs() {
+    log "Creating initramfs"
+    rm -rf "$ROOTFS_DIR"
+    mkdir -p "$ROOTFS_DIR"/{bin,sbin,etc,proc,sys,dev,root,tmp}
+    chmod 1777 "$ROOTFS_DIR/tmp"
+    make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" CONFIG_PREFIX="$ROOTFS_DIR" install
+    [[ -x "$ROOTFS_DIR/bin/busybox" ]] || die "BusyBox install did not produce bin/busybox"
+
+    cat > "$ROOTFS_DIR/init" <<'INIT_EOF'
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+echo
+echo "RV64 Linux initramfs is running."
+echo "Type 'help' for available BusyBox commands."
+echo
+exec /bin/sh
+INIT_EOF
+    chmod 0755 "$ROOTFS_DIR/init"
+
+    [[ -e "$ROOTFS_DIR/dev/console" ]] || mknod -m 600 "$ROOTFS_DIR/dev/console" c 5 1
+    [[ -e "$ROOTFS_DIR/dev/null" ]] || mknod -m 666 "$ROOTFS_DIR/dev/null" c 1 3
+    mkdir -p "$OUTPUT_DIR"
+    (cd "$ROOTFS_DIR" && find . -print0 | sort -z | cpio --null -o --format=newc --owner=0:0) |
+        gzip -9 > "$OUTPUT_DIR/initramfs.cpio.gz"
+    [[ -s "$OUTPUT_DIR/initramfs.cpio.gz" ]] || die "initramfs archive was not created"
+}
+
+write_wrappers() {
+    mkdir -p "$OUTPUT_DIR"
+    cp "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"
+    {
+        printf '%s' 'var RV64LinuxKernelBase64 = "'
+        base64 "$OUTPUT_DIR/Image" | tr -d '\n'
+        printf '%s\n' '";'
+        printf '%s' 'var RV64LinuxInitrdBase64 = "'
+        base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\n'
+        printf '%s\n' '";'
+    } > "$OUTPUT_DIR/images-base64.js"
+    cat > "$OUTPUT_DIR/build-info.txt" <<INFO_EOF
+Linux version: ${LINUX_VERSION}
+BusyBox version: ${BUSYBOX_VERSION}
+Architecture: RV64IMAC
+-march: ${MARCH}
+-mabi: ${ABI}
+Kernel image: Image
+Initramfs: initramfs.cpio.gz
+Kernel load address: 0x80200000
+Initramfs placement: selected by RV64LinuxImage within 128 MiB RAM
+INFO_EOF
+}
+
+main() {
+    [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
+    for cmd in curl tar make sed grep find sort cpio gzip mknod cp chmod rm mkdir bc bison flex perl python3 base64; do need_command "$cmd"; done
+    check_toolchain
+    mkdir -p "$WORK_DIR/downloads" "$OUTPUT_DIR"
+    download_and_extract "$LINUX_URL" "$LINUX_ARCHIVE" "$LINUX_DIR"
+    download_and_extract "$BUSYBOX_URL" "$BUSYBOX_ARCHIVE" "$BUSYBOX_DIR"
+    configure_kernel
+    build_kernel
+    build_busybox
+    create_initramfs
+    write_wrappers
+    log "Build completed"
+    log "Kernel: $OUTPUT_DIR/Image"
+    log "Initramfs: $OUTPUT_DIR/initramfs.cpio.gz"
+    log "GraalJS wrapper: $OUTPUT_DIR/images-base64.js"
+}
+main "$@"
+ "$BUSYBOX_DIR/.config"; then
+        sed -i 's/^# CONFIG_STATIC is not set$/CONFIG_STATIC=y/' "$BUSYBOX_DIR/.config"
+    elif grep -q '^CONFIG_STATIC=n
+    log "Building BusyBox"
+    make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
+}
+
+create_initramfs() {
+    log "Creating initramfs"
+    rm -rf "$ROOTFS_DIR"
+    mkdir -p "$ROOTFS_DIR"/{bin,sbin,etc,proc,sys,dev,root,tmp}
+    chmod 1777 "$ROOTFS_DIR/tmp"
+    make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" CONFIG_PREFIX="$ROOTFS_DIR" install
+    [[ -x "$ROOTFS_DIR/bin/busybox" ]] || die "BusyBox install did not produce bin/busybox"
+
+    cat > "$ROOTFS_DIR/init" <<'INIT_EOF'
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+echo
+echo "RV64 Linux initramfs is running."
+echo "Type 'help' for available BusyBox commands."
+echo
+exec /bin/sh
+INIT_EOF
+    chmod 0755 "$ROOTFS_DIR/init"
+
+    [[ -e "$ROOTFS_DIR/dev/console" ]] || mknod -m 600 "$ROOTFS_DIR/dev/console" c 5 1
+    [[ -e "$ROOTFS_DIR/dev/null" ]] || mknod -m 666 "$ROOTFS_DIR/dev/null" c 1 3
+    mkdir -p "$OUTPUT_DIR"
+    (cd "$ROOTFS_DIR" && find . -print0 | sort -z | cpio --null -o --format=newc --owner=0:0) |
+        gzip -9 > "$OUTPUT_DIR/initramfs.cpio.gz"
+    [[ -s "$OUTPUT_DIR/initramfs.cpio.gz" ]] || die "initramfs archive was not created"
+}
+
+write_wrappers() {
+    mkdir -p "$OUTPUT_DIR"
+    cp "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"
+    {
+        printf '%s' 'var RV64LinuxKernelBase64 = "'
+        base64 "$OUTPUT_DIR/Image" | tr -d '\n'
+        printf '%s\n' '";'
+        printf '%s' 'var RV64LinuxInitrdBase64 = "'
+        base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\n'
+        printf '%s\n' '";'
+    } > "$OUTPUT_DIR/images-base64.js"
+    cat > "$OUTPUT_DIR/build-info.txt" <<INFO_EOF
+Linux version: ${LINUX_VERSION}
+BusyBox version: ${BUSYBOX_VERSION}
+Architecture: RV64IMAC
+-march: ${MARCH}
+-mabi: ${ABI}
+Kernel image: Image
+Initramfs: initramfs.cpio.gz
+Kernel load address: 0x80200000
+Initramfs placement: selected by RV64LinuxImage within 128 MiB RAM
+INFO_EOF
+}
+
+main() {
+    [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
+    for cmd in curl tar make sed grep find sort cpio gzip mknod cp chmod rm mkdir bc bison flex perl python3 base64; do need_command "$cmd"; done
+    check_toolchain
+    mkdir -p "$WORK_DIR/downloads" "$OUTPUT_DIR"
+    download_and_extract "$LINUX_URL" "$LINUX_ARCHIVE" "$LINUX_DIR"
+    download_and_extract "$BUSYBOX_URL" "$BUSYBOX_ARCHIVE" "$BUSYBOX_DIR"
+    configure_kernel
+    build_kernel
+    build_busybox
+    create_initramfs
+    write_wrappers
+    log "Build completed"
+    log "Kernel: $OUTPUT_DIR/Image"
+    log "Initramfs: $OUTPUT_DIR/initramfs.cpio.gz"
+    log "GraalJS wrapper: $OUTPUT_DIR/images-base64.js"
+}
+main "$@"
+ "$BUSYBOX_DIR/.config"; then
+        sed -i 's/^CONFIG_STATIC=n$/CONFIG_STATIC=y/' "$BUSYBOX_DIR/.config"
+    elif ! grep -q '^CONFIG_STATIC=y
+    log "Building BusyBox"
+    make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
+}
+
+create_initramfs() {
+    log "Creating initramfs"
+    rm -rf "$ROOTFS_DIR"
+    mkdir -p "$ROOTFS_DIR"/{bin,sbin,etc,proc,sys,dev,root,tmp}
+    chmod 1777 "$ROOTFS_DIR/tmp"
+    make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" CONFIG_PREFIX="$ROOTFS_DIR" install
+    [[ -x "$ROOTFS_DIR/bin/busybox" ]] || die "BusyBox install did not produce bin/busybox"
+
+    cat > "$ROOTFS_DIR/init" <<'INIT_EOF'
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+echo
+echo "RV64 Linux initramfs is running."
+echo "Type 'help' for available BusyBox commands."
+echo
+exec /bin/sh
+INIT_EOF
+    chmod 0755 "$ROOTFS_DIR/init"
+
+    [[ -e "$ROOTFS_DIR/dev/console" ]] || mknod -m 600 "$ROOTFS_DIR/dev/console" c 5 1
+    [[ -e "$ROOTFS_DIR/dev/null" ]] || mknod -m 666 "$ROOTFS_DIR/dev/null" c 1 3
+    mkdir -p "$OUTPUT_DIR"
+    (cd "$ROOTFS_DIR" && find . -print0 | sort -z | cpio --null -o --format=newc --owner=0:0) |
+        gzip -9 > "$OUTPUT_DIR/initramfs.cpio.gz"
+    [[ -s "$OUTPUT_DIR/initramfs.cpio.gz" ]] || die "initramfs archive was not created"
+}
+
+write_wrappers() {
+    mkdir -p "$OUTPUT_DIR"
+    cp "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"
+    {
+        printf '%s' 'var RV64LinuxKernelBase64 = "'
+        base64 "$OUTPUT_DIR/Image" | tr -d '\n'
+        printf '%s\n' '";'
+        printf '%s' 'var RV64LinuxInitrdBase64 = "'
+        base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\n'
+        printf '%s\n' '";'
+    } > "$OUTPUT_DIR/images-base64.js"
+    cat > "$OUTPUT_DIR/build-info.txt" <<INFO_EOF
+Linux version: ${LINUX_VERSION}
+BusyBox version: ${BUSYBOX_VERSION}
+Architecture: RV64IMAC
+-march: ${MARCH}
+-mabi: ${ABI}
+Kernel image: Image
+Initramfs: initramfs.cpio.gz
+Kernel load address: 0x80200000
+Initramfs placement: selected by RV64LinuxImage within 128 MiB RAM
+INFO_EOF
+}
+
+main() {
+    [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
+    for cmd in curl tar make sed grep find sort cpio gzip mknod cp chmod rm mkdir bc bison flex perl python3 base64; do need_command "$cmd"; done
+    check_toolchain
+    mkdir -p "$WORK_DIR/downloads" "$OUTPUT_DIR"
+    download_and_extract "$LINUX_URL" "$LINUX_ARCHIVE" "$LINUX_DIR"
+    download_and_extract "$BUSYBOX_URL" "$BUSYBOX_ARCHIVE" "$BUSYBOX_DIR"
+    configure_kernel
+    build_kernel
+    build_busybox
+    create_initramfs
+    write_wrappers
+    log "Build completed"
+    log "Kernel: $OUTPUT_DIR/Image"
+    log "Initramfs: $OUTPUT_DIR/initramfs.cpio.gz"
+    log "GraalJS wrapper: $OUTPUT_DIR/images-base64.js"
+}
+main "$@"
+ "$BUSYBOX_DIR/.config"; then
+        printf '\\nCONFIG_STATIC=y\\n' >> "$BUSYBOX_DIR/.config"
+    fi
     make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" oldconfig </dev/null
-    grep -q '^CONFIG_STATIC=y$' "$BUSYBOX_DIR/.config" || die "BusyBox static linking is unavailable"
+    grep -q '^CONFIG_STATIC=y
+    log "Building BusyBox"
+    make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
+}
+
+create_initramfs() {
+    log "Creating initramfs"
+    rm -rf "$ROOTFS_DIR"
+    mkdir -p "$ROOTFS_DIR"/{bin,sbin,etc,proc,sys,dev,root,tmp}
+    chmod 1777 "$ROOTFS_DIR/tmp"
+    make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" CONFIG_PREFIX="$ROOTFS_DIR" install
+    [[ -x "$ROOTFS_DIR/bin/busybox" ]] || die "BusyBox install did not produce bin/busybox"
+
+    cat > "$ROOTFS_DIR/init" <<'INIT_EOF'
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+echo
+echo "RV64 Linux initramfs is running."
+echo "Type 'help' for available BusyBox commands."
+echo
+exec /bin/sh
+INIT_EOF
+    chmod 0755 "$ROOTFS_DIR/init"
+
+    [[ -e "$ROOTFS_DIR/dev/console" ]] || mknod -m 600 "$ROOTFS_DIR/dev/console" c 5 1
+    [[ -e "$ROOTFS_DIR/dev/null" ]] || mknod -m 666 "$ROOTFS_DIR/dev/null" c 1 3
+    mkdir -p "$OUTPUT_DIR"
+    (cd "$ROOTFS_DIR" && find . -print0 | sort -z | cpio --null -o --format=newc --owner=0:0) |
+        gzip -9 > "$OUTPUT_DIR/initramfs.cpio.gz"
+    [[ -s "$OUTPUT_DIR/initramfs.cpio.gz" ]] || die "initramfs archive was not created"
+}
+
+write_wrappers() {
+    mkdir -p "$OUTPUT_DIR"
+    cp "$LINUX_DIR/arch/riscv/boot/Image" "$OUTPUT_DIR/Image"
+    {
+        printf '%s' 'var RV64LinuxKernelBase64 = "'
+        base64 "$OUTPUT_DIR/Image" | tr -d '\n'
+        printf '%s\n' '";'
+        printf '%s' 'var RV64LinuxInitrdBase64 = "'
+        base64 "$OUTPUT_DIR/initramfs.cpio.gz" | tr -d '\n'
+        printf '%s\n' '";'
+    } > "$OUTPUT_DIR/images-base64.js"
+    cat > "$OUTPUT_DIR/build-info.txt" <<INFO_EOF
+Linux version: ${LINUX_VERSION}
+BusyBox version: ${BUSYBOX_VERSION}
+Architecture: RV64IMAC
+-march: ${MARCH}
+-mabi: ${ABI}
+Kernel image: Image
+Initramfs: initramfs.cpio.gz
+Kernel load address: 0x80200000
+Initramfs placement: selected by RV64LinuxImage within 128 MiB RAM
+INFO_EOF
+}
+
+main() {
+    [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
+    for cmd in curl tar make sed grep find sort cpio gzip mknod cp chmod rm mkdir bc bison flex perl python3 base64; do need_command "$cmd"; done
+    check_toolchain
+    mkdir -p "$WORK_DIR/downloads" "$OUTPUT_DIR"
+    download_and_extract "$LINUX_URL" "$LINUX_ARCHIVE" "$LINUX_DIR"
+    download_and_extract "$BUSYBOX_URL" "$BUSYBOX_ARCHIVE" "$BUSYBOX_DIR"
+    configure_kernel
+    build_kernel
+    build_busybox
+    create_initramfs
+    write_wrappers
+    log "Build completed"
+    log "Kernel: $OUTPUT_DIR/Image"
+    log "Initramfs: $OUTPUT_DIR/initramfs.cpio.gz"
+    log "GraalJS wrapper: $OUTPUT_DIR/images-base64.js"
+}
+main "$@"
+ "$BUSYBOX_DIR/.config" || die "BusyBox static linking is unavailable"
     log "Building BusyBox"
     make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
 }
