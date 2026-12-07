@@ -39,6 +39,15 @@ throws(function () { vm.load8(W.subtract(base, W.fromUnsigned32(1))); }, "addres
 throws(function () { vm.load8(W.add(base, W.fromUnsigned32(0x5000))); }, "address at RAM end rejected");
 throws(function () { vm.load32(W.add(base, W.fromUnsigned32(0x4ffe))); }, "access crossing RAM end rejected");
 
+/* A fault on the second halfword of a 32-bit instruction reports PC+2 in mtval. */
+var fetchBoundary = new RV64VM({ ramBase: 0x1000, ramSize: 0x2000 });
+fetchBoundary.store16(W.fromUnsigned32(0x2ffe), 0x0003); // 32-bit instruction prefix
+fetchBoundary.pc = W.fromUnsigned32(0x2ffe);
+fetchBoundary.step();
+eq(fetchBoundary.readCSR(0x342).lo, 1, "second-halfword fetch raises instruction access fault");
+eq(W.toHex(fetchBoundary.readCSR(0x343)), "0x0000000000003000",
+    "second-halfword instruction access fault mtval is exact fault address");
+
 /* Existing numeric 32-bit RAM base remains compatible. */
 var legacy = new RV64VM({ ramBase: 0x1000, ramSize: 4096 });
 legacy.store32(W.fromUnsigned32(0x1100), 0x2468ace0);
