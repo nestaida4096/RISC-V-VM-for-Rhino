@@ -275,9 +275,12 @@
         this._setCSR(0x302, W.create(0, 0));
         this._setCSR(0x303, W.create(0, 0));
         this._setCSR(0x304, W.create(0, 0));
-        this._setCSR(0x306, W.create(0, 0)); // mcounteren; no user counters are exposed.
+        this._setCSR(0x306, W.create(0, 0)); // mcounteren; counters are disabled below M-mode by default.
         this._setCSR(0x30a, W.create(0, 0)); // menvcfg; no optional environment features are enabled.
-        this._setCSR(0x320, W.create(0, 0)); // mcountinhibit; no counters are implemented.
+        this._setCSR(0x320, W.create(0, 0)); // mcountinhibit is unimplemented and therefore reads as zero.
+        this._setCSR(0xb00, W.create(0, 0)); // mcycle
+        this._setCSR(0xb02, W.create(0, 0)); // minstret
+        this._minstretWrittenThisStep = false;
         this.softwareMip = W.create(0, 0);
         this.hardwareMip = W.create(0, 0);
         this._setCSR(0x344, W.create(0, 0));
@@ -306,7 +309,8 @@
             number === 0x140 || number === 0x141 || number === 0x142 || number === 0x143 || number === 0x144 || number === 0x180 ||
             number === 0x300 || number === 0x301 || number === 0x302 || number === 0x303 || number === 0x304 ||
             number === 0x305 || number === 0x306 || number === 0x30a || number === 0x320 || number === 0x340 || number === 0x341 || number === 0x342 || number === 0x343 ||
-            number === 0x344 ||
+            number === 0x344 || number === 0xb00 || number === 0xb02 ||
+            number === 0xc00 || number === 0xc02 ||
             (number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
             (number >= 0x3b0 && number <= 0x3ef) ||
             (number >= 0x323 && number <= 0x33f) ||
@@ -317,6 +321,8 @@
     RV64VM.prototype.readCSR = function (number) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
         if (number === 0x180) return this.csrs[0x180] || W.create(0, 0);
+        if (number === 0xc00) return this.csrs[0xb00] || W.create(0, 0);
+        if (number === 0xc02) return this.csrs[0xb02] || W.create(0, 0);
         if (number === 0x106 || number === 0x30a || number === 0x320 ||
             (number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
             (number >= 0x3b0 && number <= 0x3ef) ||
@@ -335,9 +341,23 @@
     };
     RV64VM.prototype.writeCSR = function (number, value) {
         if (!this._hasCSR(number)) throw new Error("Unsupported CSR 0x" + number.toString(16));
-        if (number === 0x106) return; // No counters are implemented; scounteren WARL value stays zero.
+        if (number === 0x106) return; // scounteren is WARL read-only zero; U-mode counter access stays disabled.
+        if (number === 0x306) {
+            /* Only the implemented cycle and instret counters can be exposed below M-mode. */
+            this._setCSR(0x306, W.and(value, W.fromUnsigned32((1 << 0) | (1 << 2))));
+            return;
+        }
+        if (number === 0xb00) {
+            this._setCSR(0xb00, value);
+            return;
+        }
+        if (number === 0xb02) {
+            this._setCSR(0xb02, value);
+            this._minstretWrittenThisStep = true;
+            return;
+        }
         if (number === 0x30a) return; // Optional menvcfg features are not implemented; WARL value stays zero.
-        if (number === 0x320) return; // No cycle/instret/HPM counters exist; WARL value remains zero.
+        if (number === 0x320) return; // mcountinhibit is unimplemented; the counters run as if it were zero.
         if ((number >= 0x3a0 && number <= 0x3ae && (number & 1) === 0) ||
             (number >= 0x3b0 && number <= 0x3ef)) return; // No PMP entries implemented.
         if ((number >= 0x323 && number <= 0x33f) ||
@@ -695,6 +715,10 @@
 
     RV64VM.prototype.step = function () {
         if (this.halted) return false;
+        /* One interpreter step represents one virtual core cycle. */
+        this._setCSR(0xb00, W.add(this.csrs[0xb00] || W.create(0, 0), W.fromUnsigned32(1)));
+        this._minstretWrittenThisStep = false;
+        var trapCountAtStart = this.trapCount;
         this._tickDevices();
         var pendingInterrupt = this._pendingInterrupt();
         if (pendingInterrupt >= 0) {
@@ -1098,6 +1122,17 @@
                     (((this.csrs[0x300] || W.create(0, 0)).lo >>> 20) & 1)) {
                     throw new Error("Illegal CSR access blocked by mstatus.TVM");
                 }
+                if (csrNumber === 0xc00 || csrNumber === 0xc02) {
+                    var counterEnableBit = csrNumber === 0xc00 ? 0 : 2;
+                    if (this.privilege < 3 &&
+                        !((this.csrs[0x306] || W.create(0, 0)).lo & (1 << counterEnableBit))) {
+                        throw new Error("Illegal counter CSR access: mcounteren");
+                    }
+                    if (this.privilege === 0 &&
+                        !((this.csrs[0x106] || W.create(0, 0)).lo & (1 << counterEnableBit))) {
+                        throw new Error("Illegal counter CSR access: scounteren");
+                    }
+                }
                 csrOld = this.readCSR(csrNumber);
                 if (f3 === 1 || f3 === 5) {
                     csrSource = f3 === 5 ? W.fromUnsigned32(rs1) : a;
@@ -1161,6 +1196,9 @@
             next = this.pc;
         }
         this.pc = next;
+        if (this.trapCount === trapCountAtStart && !this._minstretWrittenThisStep) {
+            this._setCSR(0xb02, W.add(this.csrs[0xb02] || W.create(0, 0), W.fromUnsigned32(1)));
+        }
         this.steps++;
         return !this.halted;
     };
