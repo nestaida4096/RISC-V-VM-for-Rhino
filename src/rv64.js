@@ -366,6 +366,19 @@
             this._setCSR(0x303, W.and(value, W.fromUnsigned32((1 << 1) | (1 << 5) | (1 << 9))));
             return;
         }
+        if (number === 0x302) {
+            /* Machine ECALL and the unimplemented double-trap cause cannot be delegated. */
+            this._setCSR(0x302, W.create(value.hi,
+                value.lo & ~((1 << 11) | (1 << 16))));
+            return;
+        }
+        if (number === 0x304) {
+            /* Only the six standard M/S software, timer and external interrupts exist here. */
+            this._setCSR(0x304, W.and(value,
+                W.fromUnsigned32((1 << 1) | (1 << 3) | (1 << 5) |
+                    (1 << 7) | (1 << 9) | (1 << 11))));
+            return;
+        }
         if (number === 0x100) {
             var status = this.csrs[0x300] || W.create(0x0000000a, 0);
             this._setCSR(0x300, W.create(status.hi,
