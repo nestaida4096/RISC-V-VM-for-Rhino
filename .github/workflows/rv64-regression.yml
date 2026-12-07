@@ -1,4 +1,4 @@
-name: RV64 Regression
+name: RV64 Regression and Linux Boot
 
 on:
   workflow_dispatch:
@@ -11,13 +11,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rv64-smoke:
-    name: RV64 and platform smoke tests
+  rv64-linux-boot:
+    name: RV64 regression and reproducible Linux boot
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 90
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Install cross-build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio flex gcc-riscv64-linux-gnu \
+            binutils-riscv64-linux-gnu libelf-dev libssl-dev \
+            python3 device-tree-compiler xz-utils
 
       - name: Set up GraalJS
         uses: graalvm/setup-graalvm@v1
@@ -27,8 +35,10 @@ jobs:
           components: 'js'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify GraalJS runtime
+      - name: Verify toolchains
         run: |
+          riscv64-linux-gnu-gcc --version
+          java -version
           command -v js
           js --version
 
@@ -67,11 +77,70 @@ jobs:
             exit 1
           fi
 
-      - name: Upload test logs
+      - name: Build upstream OpenSBI FW_JUMP
+        run: |
+          bash tools/build-opensbi-fw-jump.sh
+          test -s dist/opensbi/fw_jump-base64.js
+          test -s dist/opensbi/build-info.txt
+
+      - name: Build RV64 Linux kernel and initramfs
+        run: |
+          sudo -E bash tools/build-rv64-linux.sh
+          test -s dist/rv64-linux/images-base64.js
+          test -s dist/rv64-linux/build-info.txt
+
+      - name: Run bounded real Linux boot diagnostic
+        shell: bash
+        timeout-minutes: 45
+        run: |
+          mkdir -p test-results
+          set +e
+          timeout --signal=TERM --kill-after=30s 40m \
+            js tests/rv64-linux-real-boot-diagnostic.js \
+            > test-results/rv64-linux-real-boot-diagnostic.log 2>&1
+          status=$?
+          set -e
+          cat test-results/rv64-linux-real-boot-diagnostic.log
+          if [ "$status" -ne 0 ]; then
+            echo "Linux boot diagnostic process failed (exit $status)"
+            exit "$status"
+          fi
+          log_file=test-results/rv64-linux-real-boot-diagnostic.log
+          grep -q '^linuxInitReached=true$' "$log_file" || {
+            echo "Linux did not reach the initramfs handoff."
+            exit 1
+          }
+          grep -Eq '^Zero-fill loop candidate=0x' "$log_file" || {
+            echo "The kernel zero-fill loop was not identified."
+            exit 1
+          }
+          grep -Eq '^Zero-fill loop at 0x[0-9a-f]+ iterations=[1-9][0-9]*$' "$log_file" || {
+            echo "The zero-fill loop did not execute or was not sampled."
+            exit 1
+          }
+          {
+            echo "linuxInitReached=true"
+            grep '^steps=' "$log_file" | head -n 1
+            grep '^Zero-fill loop candidate=' "$log_file" | head -n 1
+            grep '^Zero-fill loop at ' "$log_file" | head -n 1
+            grep '^  first:' "$log_file" | head -n 1
+            grep '^  last:' "$log_file" | head -n 1
+            grep '^UART tail=' "$log_file" | tail -n 1
+          } > test-results/rv64-linux-boot-summary.txt
+
+      - name: Collect build metadata
+        if: always()
+        run: |
+          mkdir -p test-results/build-info
+          cp dist/opensbi/build-info.txt test-results/build-info/opensbi.txt 2>/dev/null || true
+          cp dist/rv64-linux/build-info.txt test-results/build-info/rv64-linux.txt 2>/dev/null || true
+          cp .build-rv64-linux/linux-6.12.1/.config test-results/build-info/linux-kernel.config 2>/dev/null || true
+
+      - name: Upload diagnostic and regression artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rv64-regression-logs
+          name: rv64-linux-boot-diagnostics
           path: test-results/
           if-no-files-found: warn
           retention-days: 14
