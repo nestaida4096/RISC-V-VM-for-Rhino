@@ -432,6 +432,12 @@ var uartLengthAtLastCheck = vm.output.length;
 var pcSampleCounts = {};
 var pcSampleInstructions = {};
 var recentExecution = [];
+var zeroFillLoop = {
+    iterations: 0,
+    first: null,
+    last: null,
+    samples: []
+};
 var linuxInitReached = false;
 for (steps = 0; steps < maxSteps; steps++) {
     /*
@@ -458,6 +464,25 @@ for (steps = 0; steps < maxSteps; steps++) {
         var sampledPcKey = wordHex(pcBeforeStep);
         pcSampleCounts[sampledPcKey] = (pcSampleCounts[sampledPcKey] || 0) + 1;
         pcSampleInstructions[sampledPcKey] = instructionBeforeStep;
+    }
+    /*
+     * The current Linux trace shows a possible early BSS/memory-clear loop.
+     * Capture its loop bound registers without retaining an unbounded trace.
+     * PC 0x802010b8 is the observed bne x13,x14,-6 instruction.
+     */
+    if (pcBeforeStep.hi === 0 && (pcBeforeStep.lo >>> 0) === 0x802010b8) {
+        var zeroFillState = {
+            step: steps,
+            x13: readRegister(13),
+            x14: readRegister(14)
+        };
+        zeroFillLoop.iterations++;
+        if (!zeroFillLoop.first) zeroFillLoop.first = zeroFillState;
+        zeroFillLoop.last = zeroFillState;
+        if (zeroFillLoop.samples.length < 4 ||
+            (zeroFillLoop.iterations & 0xfffff) === 0) {
+            zeroFillLoop.samples.push(zeroFillState);
+        }
     }
     recentExecution.push({pc: pcBeforeStep, instruction: instructionBeforeStep, privilege: privilegeBeforeStep});
     if (recentExecution.length > 96) recentExecution.shift();
@@ -610,6 +635,23 @@ print("Sampled PC hotspots (1 sample / 256 instructions):");
 for (var hotIndex=0; hotIndex<Math.min(16,pcHotspots.length); hotIndex++) { var hot=pcHotspots[hotIndex]; print("  PC="+hot.pc+" samples="+hot.count+" insn=0x"+(hot.instruction>>>0).toString(16)); }
 print("Last executed instructions:");
 for (var recentIndex=0; recentIndex<recentExecution.length; recentIndex++) { var recent=recentExecution[recentIndex]; print("  PC="+wordHex(recent.pc)+" privilege="+recent.privilege+" insn=0x"+(recent.instruction>>>0).toString(16)); }
+print("Zero-fill loop at 0x802010b8 iterations=" + zeroFillLoop.iterations);
+if (zeroFillLoop.first) {
+    print("  first: step=" + zeroFillLoop.first.step +
+        " x13=" + wordHex(zeroFillLoop.first.x13) +
+        " x14=" + wordHex(zeroFillLoop.first.x14));
+    print("  last: step=" + zeroFillLoop.last.step +
+        " x13=" + wordHex(zeroFillLoop.last.x13) +
+        " x14=" + wordHex(zeroFillLoop.last.x14));
+    for (var zeroFillIndex = 0; zeroFillIndex < zeroFillLoop.samples.length; zeroFillIndex++) {
+        var zeroFillSample = zeroFillLoop.samples[zeroFillIndex];
+        print("  sample: iteration~" + (zeroFillIndex < 4 ?
+            (zeroFillIndex + 1) : (zeroFillIndex * 1048576)) +
+            " step=" + zeroFillSample.step +
+            " x13=" + wordHex(zeroFillSample.x13) +
+            " x14=" + wordHex(zeroFillSample.x14));
+    }
+}
 print("MRET executions captured=" + sbiReturnEvents.length);
 print("OpenSBI/CPU trap trace=" + openSbiTrapEvents.length);
 for (var openTrapIndex = 0; openTrapIndex < openSbiTrapEvents.length; openTrapIndex++) {
