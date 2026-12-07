@@ -86,9 +86,10 @@ build_busybox() {
     # BusyBox 1.36.1 tc.c is incompatible with the current cross libc kernel UAPI
     # headers (legacy CBQ definitions are no longer exposed).
     sed -i '/^# CONFIG_STATIC is not set$/d; /^CONFIG_STATIC=/d; /^# CONFIG_TC is not set$/d; /^CONFIG_TC=/d' "$BUSYBOX_DIR/.config"
-    printf '%s\n' 'CONFIG_STATIC=y' 'CONFIG_TC=n' >> "$BUSYBOX_DIR/.config"
+    printf '%s\\n' 'CONFIG_STATIC=y' '# CONFIG_TC is not set' >> "$BUSYBOX_DIR/.config"
     make -C "$BUSYBOX_DIR" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" oldconfig </dev/null
     grep -q '^CONFIG_STATIC=y$' "$BUSYBOX_DIR/.config" || die "BusyBox static linking is unavailable"
+    grep -q '^# CONFIG_TC is not set$' "$BUSYBOX_DIR/.config" || die "BusyBox tc applet was not disabled"
     log "Building BusyBox"
     make -C "$BUSYBOX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE"
 }
