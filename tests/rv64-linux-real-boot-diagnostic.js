@@ -497,6 +497,7 @@ for (steps = 0; steps < maxSteps; steps++) {
         zeroFillLoop.last = zeroFillState;
         if (zeroFillLoop.samples.length < 4 ||
             (zeroFillLoop.iterations & 0xfffff) === 0) {
+            zeroFillState.iteration = zeroFillLoop.iterations;
             zeroFillLoop.samples.push(zeroFillState);
         }
     }
@@ -662,8 +663,7 @@ if (zeroFillLoop.first) {
         " x14=" + wordHex(zeroFillLoop.last.x14));
     for (var zeroFillIndex = 0; zeroFillIndex < zeroFillLoop.samples.length; zeroFillIndex++) {
         var zeroFillSample = zeroFillLoop.samples[zeroFillIndex];
-        print("  sample: iteration~" + (zeroFillIndex < 4 ?
-            (zeroFillIndex + 1) : (zeroFillIndex * 1048576)) +
+        print("  sample: iteration=" + zeroFillSample.iteration +
             " step=" + zeroFillSample.step +
             " x13=" + wordHex(zeroFillSample.x13) +
             " x14=" + wordHex(zeroFillSample.x14));
