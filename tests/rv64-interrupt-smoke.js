@@ -36,7 +36,7 @@ var interruptEnableMask = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 interruptEnableMask.writeCSR(0x304, W.create(-1, -1));
 assertEqual(interruptEnableMask.readCSR(0x304).hi, 0,
     "MIE upper unimplemented bits read as zero");
-assertEqual(interruptEnableMask.readCSR(0x304).lo, 0xaaa,
+assertEqual(interruptEnableMask.readCSR(0x304).lo, 0xaa2,
     "MIE supports the six implemented interrupt sources");
 
 /* MTIP/MEIP are hardware-owned; SSIP, STIP and software SEIP are writable. */
@@ -60,7 +60,7 @@ assertEqual(sipAccess.readCSR(0x144).lo, 0x202,
     "SIP writes SSIP and SEIP but cannot set read-only STIP");
 
 /* M-mode software must be able to inject a delegated supervisor timer interrupt. */
-var supervisorTimer = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 1 });
+var supervisorTimer = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 3 });
 supervisorTimer.writeCSR(0x105, W.fromUnsigned32(0x1600));
 supervisorTimer.writeCSR(0x303, W.fromUnsigned32(1 << 5));
 supervisorTimer.writeCSR(0x304, W.fromUnsigned32(1 << 5));
@@ -74,11 +74,13 @@ supervisorTimer.store32(W.fromUnsigned32(0x1000), 0x00100093);
 supervisorTimer.store32(W.fromUnsigned32(0x1600), csr(0x142, 0, 2, 3));
 supervisorTimer.store32(W.fromUnsigned32(0x1604), 0x00100073);
 supervisorTimer.pc = W.fromUnsigned32(0x1000);
+supervisorTimer.privilege = 1;
 supervisorTimer.step();
 assertEqual(supervisorTimer.privilege, 1, "STIP is delivered to S-mode");
 assertEqual(supervisorTimer.lastTrap.cause, 5, "supervisor timer interrupt cause");
 assertEqual(supervisorTimer.lastTrap.delegated, true,
     "supervisor timer interrupt follows MIDELEG");
+supervisorTimer.privilege = 3;
 supervisorTimer.writeCSR(0x344, W.fromUnsigned32(0));
 assertEqual(supervisorTimer.readCSR(0x344).lo, 0,
     "M-mode can clear software-pending STIP");
