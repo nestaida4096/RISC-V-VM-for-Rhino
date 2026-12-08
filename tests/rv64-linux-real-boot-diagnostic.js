@@ -436,7 +436,6 @@ function traceKernelSetup() {
         root510: vm.load64(W.fromUnsigned32(0x81725ff0))
     });
 }
-/* Previous run's first timer interrupt arrived at ~17.2M steps; 30M leaves ~12.8M steps for post-interrupt Linux progress without repeating the 400M idle-loop cost. */
 /* The post-STIP-fix run reached kernfs initialization at 30M steps.
  * Allow Linux to continue through device discovery and initramfs handoff;
  * the diagnostic still exits early as soon as the initramfs shell is ready. */
