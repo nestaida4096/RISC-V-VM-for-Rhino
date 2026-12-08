@@ -132,7 +132,8 @@ configure_kernel() {
     grep -q '^CONFIG_BLK_DEV_INITRD=y$' "$LINUX_DIR/.config" || die "Initrd support was not enabled"
     grep -q '^CONFIG_SERIAL_8250_CONSOLE=y$' "$LINUX_DIR/.config" || die "8250 console was not enabled"
     printf '%s' "$fingerprint" > "$stamp"
-}build_kernel() {
+}
+build_kernel() {
     log "Building Linux ${LINUX_VERSION}"
     make -C "$LINUX_DIR" -j"$JOBS" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" Image
     [[ -s "$LINUX_DIR/arch/riscv/boot/Image" ]] || die "Kernel Image was not produced"
