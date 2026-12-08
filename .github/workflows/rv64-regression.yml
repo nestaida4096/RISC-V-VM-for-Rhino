@@ -8,13 +8,15 @@ permissions:
 
 concurrency:
   group: rv64-regression-${{ github.ref }}
-  cancel-in-progress: true
+  # A longer 400M-instruction boot diagnostic must not be cancelled by a
+  # subsequently queued manual run on the same branch.
+  cancel-in-progress: false
 
 jobs:
   rv64-linux-boot:
     name: RV64 regression and reproducible Linux boot
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 360
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -23,12 +25,31 @@ jobs:
         id: rv64-linux-cache
         uses: actions/cache/restore@v4
         with:
+          # Do not cache rootfs/: it contains /dev/null and /dev/console
+          # character devices, which the hosted runner cannot restore.
           path: |
-            .build-rv64-linux
+            .build-rv64-linux/linux-6.12.1
+            .build-rv64-linux/busybox-1.36.1
+            .build-rv64-linux/downloads
+            .build-rv64-linux/.kernel-config-fingerprint
+            .build-rv64-linux/.busybox-config-fingerprint
+            .build-rv64-linux/.initramfs-fingerprint
+            .build-rv64-linux/.wrapper-fingerprint
             dist/rv64-linux
-          key: ${{ runner.os }}-rv64-linux-${{ hashFiles('tools/build-rv64-linux.sh') }}
+          key: ${{ runner.os }}-rv64-linux-v2-${{ hashFiles('tools/build-rv64-linux.sh') }}
           restore-keys: |
-            ${{ runner.os }}-rv64-linux-
+            ${{ runner.os }}-rv64-linux-v2-
+
+      - name: Restore OpenSBI build cache
+        id: opensbi-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .build-opensbi
+            dist/opensbi
+          key: ${{ runner.os }}-opensbi-v1.5.1-${{ hashFiles('tools/build-opensbi-fw-jump.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-opensbi-v1.5.1-
 
       - name: Install cross-build dependencies
         run: |
@@ -117,6 +138,15 @@ jobs:
           test -s dist/opensbi/fw_jump-base64.js
           test -s dist/opensbi/build-info.txt
 
+      - name: Save OpenSBI build cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .build-opensbi
+            dist/opensbi
+          key: ${{ runner.os }}-opensbi-v1.5.1-${{ hashFiles('tools/build-opensbi-fw-jump.sh') }}
+
       - name: Build RV64 Linux kernel and initramfs
         run: |
           sudo -E bash tools/build-rv64-linux.sh
@@ -125,11 +155,11 @@ jobs:
 
       - name: Run bounded real Linux boot diagnostic
         shell: bash
-        timeout-minutes: 45
+        timeout-minutes: 330
         run: |
           mkdir -p test-results
           set +e
-          timeout --signal=TERM --kill-after=30s 40m \
+          timeout --signal=TERM --kill-after=30s 320m \
             "${JS_BIN}" tests/rv64-linux-real-boot-diagnostic.js \
             > test-results/rv64-linux-real-boot-diagnostic.log 2>&1
           status=$?
@@ -167,9 +197,15 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            .build-rv64-linux
+            .build-rv64-linux/linux-6.12.1
+            .build-rv64-linux/busybox-1.36.1
+            .build-rv64-linux/downloads
+            .build-rv64-linux/.kernel-config-fingerprint
+            .build-rv64-linux/.busybox-config-fingerprint
+            .build-rv64-linux/.initramfs-fingerprint
+            .build-rv64-linux/.wrapper-fingerprint
             dist/rv64-linux
-          key: ${{ runner.os }}-rv64-linux-${{ hashFiles('tools/build-rv64-linux.sh') }}
+          key: ${{ runner.os }}-rv64-linux-v2-${{ hashFiles('tools/build-rv64-linux.sh') }}
 
       - name: Collect build metadata
         if: always()
