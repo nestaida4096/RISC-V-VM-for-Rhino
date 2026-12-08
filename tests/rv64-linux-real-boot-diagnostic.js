@@ -436,7 +436,7 @@ function traceKernelSetup() {
         root510: vm.load64(W.fromUnsigned32(0x81725ff0))
     });
 }
-var maxSteps = 24000000;
+var maxSteps = 400000000;
 var steps = 0;
 var postFaultSteps = 0;
 var handedOff = false;
