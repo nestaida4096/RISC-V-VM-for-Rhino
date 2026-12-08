@@ -80,6 +80,8 @@ assertEqual(supervisorTimer.privilege, 1, "STIP is delivered to S-mode");
 assertEqual(supervisorTimer.lastTrap.cause, 5, "supervisor timer interrupt cause");
 assertEqual(supervisorTimer.lastTrap.delegated, true,
     "supervisor timer interrupt follows MIDELEG");
+assertEqual(supervisorTimer.lastTrap.interrupt, true,
+    "supervisor timer cause 5 is marked as an interrupt, not a synchronous exception");
 supervisorTimer.privilege = 3;
 supervisorTimer.writeCSR(0x344, W.fromUnsigned32(0));
 assertEqual(supervisorTimer.readCSR(0x344).lo, 0,
@@ -91,6 +93,25 @@ sipTimerAccess.writeCSR(0x303, W.fromUnsigned32(1 << 5));
 sipTimerAccess.writeCSR(0x144, W.fromUnsigned32(1 << 5));
 assertEqual(sipTimerAccess.readCSR(0x144).lo, 0,
     "S-mode SIP write cannot set STIP");
+
+
+/* A synchronous misaligned load also uses cause 4, but must not set the interrupt flag. */
+var misalignedLoad = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 3 });
+misalignedLoad.writeCSR(0x105, W.fromUnsigned32(0x1600));
+misalignedLoad.writeCSR(0x302, W.fromUnsigned32(1 << 4));
+misalignedLoad.store32(W.fromUnsigned32(0x1000), 0x00012083); // lw x1,0(x2)
+misalignedLoad.regs[2] = W.fromUnsigned32(0x1001);
+misalignedLoad.pc = W.fromUnsigned32(0x1000);
+misalignedLoad.privilege = 1;
+misalignedLoad.step();
+assertEqual(misalignedLoad.privilege, 1, "misaligned load exception is delegated to S-mode");
+assertEqual(misalignedLoad.lastTrap.cause, 4, "misaligned load uses cause 4");
+assertEqual(misalignedLoad.lastTrap.interrupt, false,
+    "synchronous cause 4 is not marked as an interrupt");
+assertEqual(misalignedLoad.lastTrap.delegated, true,
+    "misaligned load follows MEDELEG");
+assertEqual(misalignedLoad.lastTrap.value.lo >>> 0, 0x1001,
+    "misaligned load records the faulting virtual address");
 
 /* M-mode external interrupt: MIE, mie.MEIE and mip.MEIP are all required. */
 var machine = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
