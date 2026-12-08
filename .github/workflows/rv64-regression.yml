@@ -28,6 +28,7 @@ jobs:
           key: ${{ runner.os }}-rv64-linux-${{ hashFiles('tools/build-rv64-linux.sh') }}
           restore-keys: |
             ${{ runner.os }}-rv64-linux-
+          save-always: true
 
       - name: Install cross-build dependencies
         run: |
