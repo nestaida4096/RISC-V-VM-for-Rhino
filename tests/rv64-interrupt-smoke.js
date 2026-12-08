@@ -113,6 +113,24 @@ assertEqual(misalignedLoad.lastTrap.delegated, true,
 assertEqual(misalignedLoad.lastTrap.value.lo >>> 0, 0x1001,
     "misaligned load records the faulting virtual address");
 
+/* Cause 5 is also used by a synchronous load access fault; only STIP has interrupt=true. */
+var accessFaultLoad = new RV64VM({ ramBase: 0x1000, ramSize: 8192, privilege: 3 });
+accessFaultLoad.writeCSR(0x105, W.fromUnsigned32(0x1600));
+accessFaultLoad.writeCSR(0x302, W.fromUnsigned32(1 << 5));
+accessFaultLoad.store32(W.fromUnsigned32(0x1000), 0x00012083); // lw x1,0(x2)
+accessFaultLoad.regs[2] = W.fromUnsigned32(0x3000); // First byte beyond RAM.
+accessFaultLoad.pc = W.fromUnsigned32(0x1000);
+accessFaultLoad.privilege = 1;
+accessFaultLoad.step();
+assertEqual(accessFaultLoad.privilege, 1, "load access fault is delegated to S-mode");
+assertEqual(accessFaultLoad.lastTrap.cause, 5, "load access fault uses cause 5");
+assertEqual(accessFaultLoad.lastTrap.interrupt, false,
+    "synchronous cause 5 is not marked as an interrupt");
+assertEqual(accessFaultLoad.lastTrap.delegated, true,
+    "load access fault follows MEDELEG");
+assertEqual(accessFaultLoad.lastTrap.value.lo >>> 0, 0x3000,
+    "load access fault records the inaccessible address");
+
 /* M-mode external interrupt: MIE, mie.MEIE and mip.MEIP are all required. */
 var machine = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 machine.writeCSR(0x305, W.fromUnsigned32(0x1100));
