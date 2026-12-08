@@ -46,7 +46,7 @@ mipAccess.setInterrupt(11, true);
 mipAccess.writeCSR(0x344, W.create(-1, -1));
 assertEqual(mipAccess.readCSR(0x344).hi, 0,
     "MIP upper unimplemented bits remain zero");
-assertEqual(mipAccess.readCSR(0x344).lo, 0xaaa,
+assertEqual(mipAccess.readCSR(0x344).lo, 0xaa2,
     "MIP combines writable SSIP/STIP/SEIP with hardware MTIP/MEIP");
 mipAccess.writeCSR(0x344, W.fromUnsigned32(0));
 assertEqual(mipAccess.readCSR(0x344).lo, 0x880,
