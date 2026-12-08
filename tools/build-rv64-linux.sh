@@ -170,7 +170,7 @@ build_busybox() {
 create_initramfs() {
     local fingerprint stamp="${WORK_DIR}/.initramfs-fingerprint"
     [[ -x "$BUSYBOX_DIR/busybox" ]] || die "BusyBox binary is missing"
-    fingerprint="$(sha256sum "$BUSYBOX_DIR/busybox" | cut -d ' ' -f 1)|rv64-initramfs-v1"
+    fingerprint="$(sha256sum "$BUSYBOX_DIR/busybox" | cut -d ' ' -f 1)|rv64-initramfs-v2"
     if [[ -s "$OUTPUT_DIR/initramfs.cpio.gz" && -f "$ROOTFS_DIR/init" && -f "$stamp" && "$(cat "$stamp")" == "$fingerprint" ]]; then
         log "Initramfs unchanged; reusing cached archive"
         return
@@ -193,6 +193,8 @@ echo
 echo "RV64 Linux initramfs is running."
 echo "Type 'help' for available BusyBox commands."
 echo
+# Give the diagnostic a unique indication that ash is waiting for guest input.
+export PS1='RV64-INITRAMFS# '
 exec /bin/sh
 INIT_EOF
     chmod 0755 "$ROOTFS_DIR/init"
