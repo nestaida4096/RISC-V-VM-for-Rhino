@@ -480,6 +480,8 @@ var zeroFillLoop = {
  */
 var memsetLoopTrace = { hits: 0, first: null, last: null, samples: [] };
 var linuxInitReached = false;
+var inputWaitReached = false;
+var inputWaitPrompt = "RV64-INITRAMFS# ";
 for (steps = 0; steps < maxSteps; steps++) {
     /*
      * Keep running after the first S-mode fault. Linux may use the faulting
@@ -688,17 +690,26 @@ for (steps = 0; steps < maxSteps; steps++) {
     /*
      * UART output is append-only. Check only when it changes, avoiding a
      * full-buffer scan on every emulated instruction. The kernel message
-     * "Run /init as init process" is the requested initramfs handoff point.
+     * Stop once the initramfs shell has printed its explicit prompt. This
+     * marks the guest's input-wait state, rather than merely reaching /init.
+     * The prompt is configured by build-rv64-linux.sh to avoid ambiguity.
      */
     if (vm.output.length !== uartLengthAtLastCheck) {
         uartLengthAtLastCheck = vm.output.length;
         if (vm.output.indexOf("Run /init as init process") >= 0) {
             linuxInitReached = true;
+        }
+        if (linuxInitReached &&
+            vm.output.substring(Math.max(0, vm.output.length - inputWaitPrompt.length)) === inputWaitPrompt) {
+            inputWaitReached = true;
             break;
         }
     }
 }
-print("linuxInitReached=" + linuxInitReached);
+print("linuxInitReached=" + linuxInitReached +
+    " inputWaitReached=" + inputWaitReached +
+    " stopReason=" + (inputWaitReached ? "input-wait" :
+        (steps >= maxSteps ? "instruction-limit" : "unknown")));
 print("steps=" + steps +
     " postFaultSteps=" + postFaultSteps +
     " handedOff=" + handedOff +
