@@ -436,7 +436,8 @@ function traceKernelSetup() {
         root510: vm.load64(W.fromUnsigned32(0x81725ff0))
     });
 }
-var maxSteps = 400000000;
+/* Previous run's first timer interrupt arrived at ~17.2M steps; 30M leaves ~12.8M steps for post-interrupt Linux progress without repeating the 400M idle-loop cost. */
+var maxSteps = 30000000;
 var steps = 0;
 var postFaultSteps = 0;
 var handedOff = false;
