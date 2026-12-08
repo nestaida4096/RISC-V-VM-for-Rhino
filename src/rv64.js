@@ -385,8 +385,8 @@
             return;
         }
         if (number === 0x344) {
-            /* Only SSIP and the software SEIP bit are writable; hardware sources remain asserted. */
-            var writableMip = W.fromUnsigned32((1 << 1) | (1 << 9));
+            /* M-mode software may set SSIP, STIP and SEIP; hardware sources remain asserted. */
+            var writableMip = W.fromUnsigned32((1 << 1) | (1 << 5) | (1 << 9));
             this.softwareMip = W.or(
                 W.and(this.softwareMip, W.not(writableMip)),
                 W.and(value, writableMip));
