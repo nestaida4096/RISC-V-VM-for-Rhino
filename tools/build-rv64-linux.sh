@@ -241,7 +241,7 @@ INFO_EOF
 }
 main() {
     [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
-    for cmd in curl tar make sed grep find sort cpio gzip mknod cp cmp chmod rm mkdir bc bison flex perl python3 base64; do
+    for cmd in curl tar make sed grep find sort cpio gzip mknod cp cmp chmod rm mkdir bc bison flex perl python3 base64 cut tr; do
         need_command "$cmd"
     done
     check_toolchain
