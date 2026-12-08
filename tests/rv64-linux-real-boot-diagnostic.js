@@ -437,12 +437,17 @@ function traceKernelSetup() {
     });
 }
 /* Previous run's first timer interrupt arrived at ~17.2M steps; 30M leaves ~12.8M steps for post-interrupt Linux progress without repeating the 400M idle-loop cost. */
-var maxSteps = 30000000;
+/* The post-STIP-fix run reached kernfs initialization at 30M steps.
+ * Allow Linux to continue through device discovery and initramfs handoff;
+ * the diagnostic still exits early as soon as the initramfs shell is ready. */
+var maxSteps = 160000000;
 var steps = 0;
 var postFaultSteps = 0;
 var handedOff = false;
 var fault = null;
-var trapCounts = {};
+var synchronousTrapCounts = {};
+var interruptTrapCounts = {};
+var synchronousMemoryEvents = [];
 var timerInterruptEvents = [];
 var timerStateSamples = [];
 var nextTimerSampleStep = 1000000;
@@ -576,6 +581,9 @@ for (steps = 0; steps < maxSteps; steps++) {
         timerInterruptEvents.length < 128) {
         timerInterruptEvents.push({
             step: steps,
+            cause: vm.lastTrap.cause,
+            delegated: !!vm.lastTrap.delegated,
+            interrupt: !!vm.lastTrap.interrupt,
             pc: W.create(pcBeforeStep.hi, pcBeforeStep.lo),
             privilegeBefore: privilegeBeforeStep,
             privilegeAfter: vm.privilege,
@@ -647,7 +655,37 @@ for (steps = 0; steps < maxSteps; steps++) {
     }
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap) {
         trap = vm.lastTrap;
-        trapCounts[trap.cause] = (trapCounts[trap.cause] || 0) + 1;
+        var trapCountsForKind = trap.interrupt ? interruptTrapCounts : synchronousTrapCounts;
+        trapCountsForKind[trap.cause] = (trapCountsForKind[trap.cause] || 0) + 1;
+        if (!trap.interrupt && synchronousMemoryEvents.length < 64 &&
+            [1, 4, 5, 6, 7, 12, 13, 15].indexOf(trap.cause) >= 0) {
+            var trapValue = trap.value && trap.value.hi !== undefined ?
+                W.create(trap.value.hi, trap.value.lo) : W.create(0, 0);
+            var trapCsrBase = trap.delegated ? 0x140 : 0x340;
+            var lastWalk = vm.lastSv39Walk;
+            synchronousMemoryEvents.push({
+                step: steps,
+                cause: trap.cause,
+                delegated: !!trap.delegated,
+                interrupt: false,
+                pc: W.create(pcBeforeStep.hi, pcBeforeStep.lo),
+                value: trapValue,
+                instruction: instructionBeforeStep >>> 0,
+                privilege: privilegeBeforeStep,
+                satp: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
+                    (vm.csrs[0x180] || W.create(0, 0)).lo),
+                epc: W.create((vm.csrs[trapCsrBase + 1] || W.create(0, 0)).hi,
+                    (vm.csrs[trapCsrBase + 1] || W.create(0, 0)).lo),
+                causeCsr: W.create((vm.csrs[trapCsrBase + 2] || W.create(0, 0)).hi,
+                    (vm.csrs[trapCsrBase + 2] || W.create(0, 0)).lo),
+                tval: W.create((vm.csrs[trapCsrBase + 3] || W.create(0, 0)).hi,
+                    (vm.csrs[trapCsrBase + 3] || W.create(0, 0)).lo),
+                walkMatchesFaultAddress: !!(lastWalk && lastWalk.virtualAddress &&
+                    W.equal(lastWalk.virtualAddress, trapValue)),
+                walkAccess: lastWalk ? lastWalk.access : null,
+                walkOutcome: lastWalk ? lastWalk.outcome : null
+            });
+        }
         if (openSbiTrapEvents.length < 64) {
             /* Reuse the instruction decoded through the guest translation path above.
              * vm.load32(virtualPC) would incorrectly treat a high-half VA as a PA. */
@@ -674,7 +712,7 @@ for (steps = 0; steps < maxSteps; steps++) {
                     (vm.csrs[0x305] || W.create(0, 0)).lo)
             });
         }
-        if (handedOff && !fault &&
+        if (handedOff && !fault && !trap.interrupt &&
             (trap.cause === 12 || trap.cause === 13 || trap.cause === 15 ||
              trap.cause === 1 || trap.cause === 5 || trap.cause === 7)) {
             fault = {
@@ -718,8 +756,28 @@ print("steps=" + steps +
     " handedOff=" + handedOff +
     " privilege=" + vm.privilege +
     " pc=" + wordHex(vm.pc) +
-    " trapCount=" + (vm.trapCount || 0) +
-    " trapCauses=" + JSON.stringify(trapCounts));
+    " trapCount=" + (vm.trapCount || 0));
+print("synchronousTrapCauses=" + JSON.stringify(synchronousTrapCounts));
+print("interruptTrapCauses=" + JSON.stringify(interruptTrapCounts));
+print("synchronousMemoryExceptionsCaptured=" + synchronousMemoryEvents.length);
+for (var memoryEventIndex = 0; memoryEventIndex < synchronousMemoryEvents.length; memoryEventIndex++) {
+    var memoryEvent = synchronousMemoryEvents[memoryEventIndex];
+    print("  memory#" + memoryEventIndex +
+        " step=" + memoryEvent.step +
+        " cause=" + memoryEvent.cause +
+        " delegated=" + memoryEvent.delegated +
+        " interrupt=" + memoryEvent.interrupt +
+        " PC=" + wordHex(memoryEvent.pc) +
+        " tval=" + wordHex(memoryEvent.tval) +
+        " instruction=0x" + memoryEvent.instruction.toString(16) +
+        " privilege=" + memoryEvent.privilege +
+        " SATP=" + wordHex(memoryEvent.satp) +
+        " EPC=" + wordHex(memoryEvent.epc) +
+        " causeCSR=" + wordHex(memoryEvent.causeCsr) +
+        " walkMatches=" + memoryEvent.walkMatchesFaultAddress +
+        " walkAccess=" + memoryEvent.walkAccess +
+        " walkOutcome=" + memoryEvent.walkOutcome);
+}
 print("UART tail=" + vm.output.substring(Math.max(0, vm.output.length - 1000)));
 print("CLINT timer final: mtime=" + wordHex(machine.platform.clint.getTime()) +
     " mtimecmp=" + wordHex(machine.platform.clint.getCompare()) +
@@ -740,6 +798,7 @@ for (var timerEventIndex = 0; timerEventIndex < timerInterruptEvents.length; tim
     var timerEvent = timerInterruptEvents[timerEventIndex];
     print("  timer#" + timerEventIndex + " step=" + timerEvent.step +
         " cause=" + timerEvent.cause + " delegated=" + timerEvent.delegated +
+        " interrupt=" + timerEvent.interrupt +
         " PC=" + wordHex(timerEvent.pc) +
         " privilege=" + timerEvent.privilegeBefore + "->" + timerEvent.privilegeAfter +
         " mtime=" + wordHex(timerEvent.mtime) +
@@ -871,8 +930,8 @@ for (var earlySatpIndex = 0; earlySatpIndex < satpEvents.length; earlySatpIndex+
         " rootPTE[2]=" + wordHex(earlySatp.rootPte2));
 }
 if (fault) {
-    print("FIRST S-MODE MEMORY FAULT: cause=" + fault.cause +
-        " delegated=" + fault.delegated +
+    print("FIRST S-MODE SYNCHRONOUS EXCEPTION: cause=" + fault.cause +
+        " interrupt=false delegated=" + fault.delegated +
         " from=" + fault.from +
         " to=" + fault.to +
         " tval=" + wordHex(fault.value) +
