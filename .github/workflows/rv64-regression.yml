@@ -20,7 +20,8 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Restore RV64 Linux build cache
-        uses: actions/cache@v4
+        id: rv64-linux-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             .build-rv64-linux
@@ -28,7 +29,6 @@ jobs:
           key: ${{ runner.os }}-rv64-linux-${{ hashFiles('tools/build-rv64-linux.sh') }}
           restore-keys: |
             ${{ runner.os }}-rv64-linux-
-          save-always: true
 
       - name: Install cross-build dependencies
         run: |
@@ -161,6 +161,15 @@ jobs:
             grep '^  last:' "$log_file" | head -n 1
             grep '^UART tail=' "$log_file" | tail -n 1
           } > test-results/rv64-linux-boot-summary.txt
+
+      - name: Save RV64 Linux build cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .build-rv64-linux
+            dist/rv64-linux
+          key: ${{ runner.os }}-rv64-linux-${{ hashFiles('tools/build-rv64-linux.sh') }}
 
       - name: Collect build metadata
         if: always()
