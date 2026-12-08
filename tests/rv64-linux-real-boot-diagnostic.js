@@ -97,6 +97,21 @@ var machine = RV64LinuxMachine.create({
     ramSize: 128 * 1024 * 1024,
     hartId: 0
 });
+/* Record firmware/Linux writes to CLINT mtimecmp before executing OpenSBI. */
+var clintTimerWrites = [];
+var originalClintWrite = machine.platform.clint.write;
+machine.platform.clint.write = function (offset, width, value) {
+    if (offset === 0x4000 || offset === 0x4004) {
+        clintTimerWrites.push({
+            offset: offset,
+            width: width,
+            value: width === 8 ? W.create(value.hi, value.lo) : (value | 0),
+            mtime: machine.platform.clint.getTime(),
+            compareBefore: machine.platform.clint.getCompare()
+        });
+    }
+    return originalClintWrite.call(machine.platform.clint, offset, width, value);
+};
 var bootInfo = RV64LinuxImage.prepare(machine, kernelBytes, initrdBytes, {
     bootargs: "console=ttyS0 earlycon=sbi rdinit=/init",
     isa: "rv64imac_zicsr_zifencei"
@@ -427,6 +442,9 @@ var postFaultSteps = 0;
 var handedOff = false;
 var fault = null;
 var trapCounts = {};
+var timerInterruptEvents = [];
+var timerStateSamples = [];
+var nextTimerSampleStep = 1000000;
 var openSbiTrapEvents = [];
 var beforeTrapCount, trap;
 /*
@@ -548,6 +566,36 @@ for (steps = 0; steps < maxSteps; steps++) {
                 (vm.csrs[0x300] || W.create(0, 0)).lo)
         } : null;
     vm.step();
+    if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
+        vm.lastTrap.interrupt && vm.lastTrap.cause === 7 &&
+        timerInterruptEvents.length < 128) {
+        timerInterruptEvents.push({
+            step: steps,
+            pc: W.create(pcBeforeStep.hi, pcBeforeStep.lo),
+            privilegeBefore: privilegeBeforeStep,
+            privilegeAfter: vm.privilege,
+            mtime: machine.platform.clint.getTime(),
+            mtimecmp: machine.platform.clint.getCompare(),
+            mip: W.create((vm.csrs[0x344] || W.create(0, 0)).hi,
+                (vm.csrs[0x344] || W.create(0, 0)).lo),
+            mie: W.create((vm.csrs[0x304] || W.create(0, 0)).hi,
+                (vm.csrs[0x304] || W.create(0, 0)).lo)
+        });
+    }
+    if (steps >= nextTimerSampleStep) {
+        timerStateSamples.push({
+            step: steps,
+            mtime: machine.platform.clint.getTime(),
+            mtimecmp: machine.platform.clint.getCompare(),
+            mip: W.create((vm.csrs[0x344] || W.create(0, 0)).hi,
+                (vm.csrs[0x344] || W.create(0, 0)).lo),
+            mie: W.create((vm.csrs[0x304] || W.create(0, 0)).hi,
+                (vm.csrs[0x304] || W.create(0, 0)).lo),
+            privilege: vm.privilege,
+            pc: W.create(vm.pc.hi, vm.pc.lo)
+        });
+        nextTimerSampleStep += 1000000;
+    }
     if (sbiCallBefore && (vm.trapCount || 0) > beforeTrapCount && vm.lastTrap) {
         sbiCallBefore.trap = {
             cause: vm.lastTrap.cause,
@@ -596,8 +644,9 @@ for (steps = 0; steps < maxSteps; steps++) {
         trap = vm.lastTrap;
         trapCounts[trap.cause] = (trapCounts[trap.cause] || 0) + 1;
         if (openSbiTrapEvents.length < 64) {
-            var instructionAtTrap = 0;
-            try { instructionAtTrap = vm.load32(pcBeforeStep) >>> 0; } catch (ignored) {}
+            /* Reuse the instruction decoded through the guest translation path above.
+             * vm.load32(virtualPC) would incorrectly treat a high-half VA as a PA. */
+            var instructionAtTrap = instructionBeforeStep >>> 0;
             openSbiTrapEvents.push({
                 cause: trap.cause,
                 interrupt: !!trap.interrupt,
@@ -658,6 +707,41 @@ print("steps=" + steps +
     " trapCount=" + (vm.trapCount || 0) +
     " trapCauses=" + JSON.stringify(trapCounts));
 print("UART tail=" + vm.output.substring(Math.max(0, vm.output.length - 1000)));
+print("CLINT timer final: mtime=" + wordHex(machine.platform.clint.getTime()) +
+    " mtimecmp=" + wordHex(machine.platform.clint.getCompare()) +
+    " mip=" + wordHex(vm.csrs[0x344] || W.create(0, 0)) +
+    " mie=" + wordHex(vm.csrs[0x304] || W.create(0, 0)));
+print("CLINT mtimecmp writes=" + clintTimerWrites.length);
+for (var timerWriteIndex = 0; timerWriteIndex < clintTimerWrites.length; timerWriteIndex++) {
+    var timerWrite = clintTimerWrites[timerWriteIndex];
+    print("  mtimecmp write offset=0x" + timerWrite.offset.toString(16) +
+        " width=" + timerWrite.width +
+        " value=" + (timerWrite.value && typeof timerWrite.value.hi === "number" ?
+            wordHex(timerWrite.value) : "0x" + (timerWrite.value >>> 0).toString(16)) +
+        " mtimeBefore=" + wordHex(timerWrite.mtime) +
+        " compareBefore=" + wordHex(timerWrite.compareBefore));
+}
+print("Timer interrupt events=" + timerInterruptEvents.length);
+for (var timerEventIndex = 0; timerEventIndex < timerInterruptEvents.length; timerEventIndex++) {
+    var timerEvent = timerInterruptEvents[timerEventIndex];
+    print("  timer#" + timerEventIndex + " step=" + timerEvent.step +
+        " PC=" + wordHex(timerEvent.pc) +
+        " privilege=" + timerEvent.privilegeBefore + "->" + timerEvent.privilegeAfter +
+        " mtime=" + wordHex(timerEvent.mtime) +
+        " mtimecmp=" + wordHex(timerEvent.mtimecmp) +
+        " mip=" + wordHex(timerEvent.mip) + " mie=" + wordHex(timerEvent.mie));
+}
+print("Timer state samples=" + timerStateSamples.length);
+for (var timerSampleIndex = 0; timerSampleIndex < timerStateSamples.length; timerSampleIndex++) {
+    var timerSample = timerStateSamples[timerSampleIndex];
+    print("  step=" + timerSample.step +
+        " PC=" + wordHex(timerSample.pc) +
+        " privilege=" + timerSample.privilege +
+        " mtime=" + wordHex(timerSample.mtime) +
+        " mtimecmp=" + wordHex(timerSample.mtimecmp) +
+        " mip=" + wordHex(timerSample.mip) +
+        " mie=" + wordHex(timerSample.mie));
+}
 print("SBI S-mode ECALLs captured=" + sbiCallEvents.length);
 for (var sbiIndex = 0; sbiIndex < sbiCallEvents.length; sbiIndex++) {
     var sbiEvent = sbiCallEvents[sbiIndex];
