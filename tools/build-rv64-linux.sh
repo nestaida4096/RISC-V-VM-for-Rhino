@@ -20,7 +20,7 @@ BUSYBOX_URLS=(
     "https://sources.buildroot.net/busybox/${BUSYBOX_ARCHIVE}"
 )
 BUSYBOX_SHA256="b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
-KERNEL_CONFIG_REVISION="rv64-linux-minimal-initramfs-v3"
+KERNEL_CONFIG_REVISION="rv64-linux-minimal-initramfs-v4"
 BUSYBOX_CONFIG_REVISION="rv64-busybox-config-v1"
 LINUX_DIR="${WORK_DIR}/linux-${LINUX_VERSION}"
 BUSYBOX_DIR="${WORK_DIR}/busybox-${BUSYBOX_VERSION}"
@@ -121,14 +121,14 @@ configure_kernel() {
     "$LINUX_DIR/scripts/config" --file "$LINUX_DIR/.config" \
         --enable 64BIT --enable ARCH_RV64I --disable ARCH_RV32I \
         --enable NONPORTABLE --enable MMU --disable SMP \
-        --enable EXPERT --disable INPUT --disable VIRTIO_INPUT \
+        --enable EXPERT --disable VIRTIO_INPUT \
         --enable BLK_DEV_INITRD --enable RD_GZIP --enable PRINTK \
         --enable SERIAL_8250 --enable SERIAL_8250_CONSOLE \
         --set-val SERIAL_8250_NR_UARTS 1 --set-val SERIAL_8250_RUNTIME_UARTS 1 \
         --enable PROC_FS --enable SYSFS --enable DEVTMPFS --enable DEVTMPFS_MOUNT \
         --enable BINFMT_ELF --enable SERIAL_EARLYCON \
         --disable ACPI --disable IOMMU_SUPPORT \
-        --disable INPUT --disable HID --disable USB \
+        --disable HID --disable USB \
         --disable SOUND --disable MEDIA_SUPPORT --disable DRM --disable FB \
         --disable NET --disable WIRELESS --disable BT \
         --disable MMC --disable ATA --disable SCSI --disable MD \
@@ -141,9 +141,9 @@ configure_kernel() {
     grep -q '^CONFIG_SERIAL_8250_CONSOLE=y$' "$LINUX_DIR/.config" || die "8250 console was not enabled"
     grep -q '^CONFIG_VIRTIO_BLK=y$' "$LINUX_DIR/.config" || die "VirtIO block support was not enabled"
     grep -q '^CONFIG_ISO9660_FS=y$' "$LINUX_DIR/.config" || die "ISO9660 support was not enabled"
-    # INPUT is hidden unless EXPERT is enabled; without EXPERT, its default=y
-    # silently overrides --disable INPUT during olddefconfig.
-    for disabled_option in ACPI IOMMU_SUPPORT INPUT VIRTIO_INPUT HID USB SOUND MEDIA_SUPPORT DRM FB NET WIRELESS BT MMC ATA SCSI MD; do
+    # The generic INPUT core is allowed: Linux 6.12 selects it through
+    # enabled input drivers. The optional VirtIO input driver remains disabled.
+    for disabled_option in ACPI IOMMU_SUPPORT VIRTIO_INPUT HID USB SOUND MEDIA_SUPPORT DRM FB NET WIRELESS BT MMC ATA SCSI MD; do
         if grep -Eq "^CONFIG_${disabled_option}=(y|m)$" "$LINUX_DIR/.config"; then
             die "Unneeded device stack remained enabled: CONFIG_${disabled_option}"
         fi
