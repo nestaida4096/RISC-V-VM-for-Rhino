@@ -720,7 +720,8 @@ for (steps = 0; steps < maxSteps; steps++) {
                 from: trap.from,
                 to: trap.to,
                 value: trap.value,
-                pc: W.create(vm.pc.hi, vm.pc.lo),
+                pc: W.create(pcBeforeStep.hi, pcBeforeStep.lo),
+                trapVector: W.create(vm.pc.hi, vm.pc.lo),
                 trace: vm.lastSv39Walk
             };
             /* Do not stop at the first page fault: stvec may redirect to the
@@ -933,8 +934,9 @@ if (fault) {
         " interrupt=false delegated=" + fault.delegated +
         " from=" + fault.from +
         " to=" + fault.to +
-        " tval=" + wordHex(fault.value) +
-        " trapPC=" + wordHex(fault.pc));
+        " faultPC=" + wordHex(fault.pc) +
+        " trapVector=" + wordHex(fault.trapVector) +
+        " tval=" + wordHex(fault.value));
     print("sepc=" + wordHex(vm.csrs[fault.delegated ? 0x141 : 0x341]) +
         " stvec=" + wordHex(vm.csrs[0x105]) +
         " satp=" + wordHex(vm.csrs[0x180]));
