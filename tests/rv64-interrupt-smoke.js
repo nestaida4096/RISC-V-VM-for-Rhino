@@ -36,7 +36,7 @@ var interruptEnableMask = new RV64VM({ ramBase: 0x1000, ramSize: 8192 });
 interruptEnableMask.writeCSR(0x304, W.create(-1, -1));
 assertEqual(interruptEnableMask.readCSR(0x304).hi, 0,
     "MIE upper unimplemented bits read as zero");
-assertEqual(interruptEnableMask.readCSR(0x304).lo, 0xaa2,
+assertEqual(interruptEnableMask.readCSR(0x304).lo, 0xaaa,
     "MIE supports the six implemented interrupt sources");
 
 /* MTIP/MEIP are hardware-owned; SSIP, STIP and software SEIP are writable. */
