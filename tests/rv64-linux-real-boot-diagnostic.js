@@ -520,6 +520,8 @@ for (steps = 0; steps < maxSteps; steps++) {
         var memsetState = {
             hit: memsetLoopTrace.hits,
             step: steps,
+            cause: vm.lastTrap.cause,
+            delegated: !!vm.lastTrap.delegated,
             pc: W.create(pcBeforeStep.hi, pcBeforeStep.lo),
             destinationCursor: readRegister(5),  // t0
             endAddress: readRegister(13),        // a3
@@ -569,7 +571,7 @@ for (steps = 0; steps < maxSteps; steps++) {
         } : null;
     vm.step();
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
-        vm.lastTrap.interrupt && vm.lastTrap.cause === 7 &&
+        vm.lastTrap.interrupt && (vm.lastTrap.cause === 7 || vm.lastTrap.cause === 5) &&
         timerInterruptEvents.length < 128) {
         timerInterruptEvents.push({
             step: steps,
@@ -736,6 +738,7 @@ print("Timer interrupt events=" + timerInterruptEvents.length);
 for (var timerEventIndex = 0; timerEventIndex < timerInterruptEvents.length; timerEventIndex++) {
     var timerEvent = timerInterruptEvents[timerEventIndex];
     print("  timer#" + timerEventIndex + " step=" + timerEvent.step +
+        " cause=" + timerEvent.cause + " delegated=" + timerEvent.delegated +
         " PC=" + wordHex(timerEvent.pc) +
         " privilege=" + timerEvent.privilegeBefore + "->" + timerEvent.privilegeAfter +
         " mtime=" + wordHex(timerEvent.mtime) +
