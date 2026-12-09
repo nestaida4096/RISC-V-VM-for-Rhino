@@ -509,6 +509,46 @@ vm._write = function (index, value) {
     }
     return result;
 };
+/*
+ * Physical memory tracing also covers page-table walks and MMIO accesses,
+ * which occur below the guest virtual accessors.
+ */
+function installPhysicalMemoryTrace(name, width, kind) {
+    var original = vm[name];
+    vm[name] = function (address, value) {
+        var result;
+        if (kind === "write") {
+            result = original.call(vm, address, value);
+            traceRecorder.emit("physical-memory-write", {
+                step: vm.steps || 0,
+                pc: wordHex(vm.pc),
+                privilege: vm.privilege,
+                physicalAddress: wordHex(address),
+                width: width,
+                value: traceMemoryValue(value)
+            });
+            return result;
+        }
+        result = original.call(vm, address);
+        traceRecorder.emit("physical-memory-read", {
+            step: vm.steps || 0,
+            pc: wordHex(vm.pc),
+            privilege: vm.privilege,
+            physicalAddress: wordHex(address),
+            width: width,
+            value: traceMemoryValue(result)
+        });
+        return result;
+    };
+}
+installPhysicalMemoryTrace("load8", 1, "read");
+installPhysicalMemoryTrace("load16", 2, "read");
+installPhysicalMemoryTrace("load32", 4, "read");
+installPhysicalMemoryTrace("load64", 8, "read");
+installPhysicalMemoryTrace("store8", 1, "write");
+installPhysicalMemoryTrace("store16", 2, "write");
+installPhysicalMemoryTrace("store32", 4, "write");
+installPhysicalMemoryTrace("store64", 8, "write");
 var originalLoad64 = vm.load64;
 ["store8", "store16", "store32", "store64"].forEach(function (name) {
     var original = vm[name];
