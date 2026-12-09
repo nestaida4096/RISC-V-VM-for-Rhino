@@ -178,7 +178,6 @@ jobs:
           python3 - "$trace_log" test-results/rv64-instruction-trace.jsonl.gz <<'PY'
           import gzip
           import json
-          import re
           import sys
 
           log_path, archive_path = sys.argv[1:3]
@@ -188,6 +187,8 @@ jobs:
               raise SystemExit("Expected exactly one trace summary")
           summary = json.loads(summary_lines[0].split(" ", 2)[2])
           expected = summary["emitted"]
+          if expected <= 0:
+              raise SystemExit("Trace archive is empty")
           if summary["failed"] or summary["pending"] != 0 or summary["flushed"] != expected:
               raise SystemExit("Trace recorder reports missing or unflushed events: " + repr(summary))
           count = 0
