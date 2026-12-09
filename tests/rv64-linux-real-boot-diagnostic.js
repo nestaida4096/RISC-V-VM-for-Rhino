@@ -8,6 +8,7 @@
  * Prints the Sv39 page-table walk that caused the first S-mode page fault.
  * This is a diagnostic runner, not a pass/fail Linux boot test.
  */
+load("tests/rv64-event-recorder.js");
 load("src/rv64-word.js");
 load("src/rv64.js");
 load("src/sv39.js");
@@ -118,6 +119,54 @@ var bootInfo = RV64LinuxImage.prepare(machine, kernelBytes, initrdBytes, {
 });
 var boot = RV64OpenSBI.launchLinux(machine, firmwareBytes, bootInfo);
 var vm = machine.vm;
+var eventRecorder = RV64EventRecorder.openFile("test-results/rv64-linux-events.jsonl", { flushEvery: 2048 });
+eventRecorder.emit("boot.images", { firmwareBytes: firmwareBytes.length, kernelBytes: kernelBytes.length, initrdBytes: initrdBytes.length, kernelEntry: wordHex(bootInfo.kernelEntry), dtb: wordHex(bootInfo.dtbAddress), initrdStart: wordHex(bootInfo.initrdStart), initrdEnd: wordHex(bootInfo.initrdEnd) });
+function eventWord(value) { return value && typeof value.hi === "number" ? W.toHex(value) : value; }
+function eventRegisters() { var out = [], ri; for (ri = 0; ri < 32; ri++) out.push(eventWord(vm.regs[ri])); return out; }
+function eventCSRs() { var out = {}, ck; for (ck in vm.csrs) if (Object.prototype.hasOwnProperty.call(vm.csrs, ck)) out[ck] = eventWord(vm.csrs[ck]); return out; }
+/* Every architectural register write is journaled at its source. */
+var recorderOriginalRegisterWrite = vm._write;
+vm._write = function (index, value) { eventRecorder.emit("register.write", { pc: eventWord(vm.pc), privilege: vm.privilege, register: index, value: eventWord(value) }); return recorderOriginalRegisterWrite.call(vm, index, value); };
+/* All CSR writes, not just SATP, are recorded. */
+var recorderOriginalWriteCSR = vm.writeCSR;
+vm.writeCSR = function (number, value) { eventRecorder.emit("csr.write", { pc: eventWord(vm.pc), privilege: vm.privilege, csr: number, value: eventWord(value) }); return recorderOriginalWriteCSR.call(vm, number, value); };
+/* Record every translated virtual memory read, including both halves of fetches. */
+["_loadVirtual8", "_loadVirtual16", "_loadVirtual32", "_loadVirtual64"].forEach(function (method) {
+    if (typeof vm[method] !== "function") return;
+    var originalLoad = vm[method];
+    vm[method] = function (address, access) {
+        var result;
+        try { result = originalLoad.apply(vm, arguments); }
+        catch (error) { eventRecorder.emit("memory.read.error", { pc: eventWord(vm.pc), privilege: vm.privilege, method: method, address: eventWord(address), access: access || "load", error: String(error && error.message || error) }); throw error; }
+        eventRecorder.emit("memory.read", { pc: eventWord(vm.pc), privilege: vm.privilege, method: method, address: eventWord(address), access: access || "load", value: eventWord(result) });
+        return result;
+    };
+});
+["_storeVirtual8", "_storeVirtual16", "_storeVirtual32", "_storeVirtual64"].forEach(function (method) {
+    if (typeof vm[method] !== "function") return;
+    var originalStore = vm[method];
+    vm[method] = function (address, value) {
+        eventRecorder.emit("memory.write", { pc: eventWord(vm.pc), privilege: vm.privilege, method: method, address: eventWord(address), value: eventWord(value) });
+        return originalStore.apply(vm, arguments);
+    };
+});
+var recorderOriginalEnterTrap = vm._enterTrap;
+vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
+    var before = { pc: eventWord(vm.pc), faultPC: eventWord(faultPC), privilege: vm.privilege, registers: eventRegisters(), csrs: eventCSRs() };
+    var result;
+    try { result = recorderOriginalEnterTrap.apply(vm, arguments); }
+    finally { eventRecorder.emit("trap", { cause: cause, value: eventWord(value), interrupt: !!isInterrupt, before: before, after: { pc: eventWord(vm.pc), privilege: vm.privilege, registers: eventRegisters(), csrs: eventCSRs(), lastTrap: vm.lastTrap ? { cause: vm.lastTrap.cause, interrupt: vm.lastTrap.interrupt, delegated: vm.lastTrap.delegated, from: vm.lastTrap.from, to: vm.lastTrap.to } : null } }); }
+    return result;
+};
+var recorderOriginalStep = vm.step;
+vm.step = function () {
+    var beforePC = eventWord(vm.pc), beforePrivilege = vm.privilege, beforeTrapCount = vm.trapCount || 0;
+    var result;
+    try { result = recorderOriginalStep.apply(vm, arguments); }
+    catch (error) { eventRecorder.emit("instruction.error", { pc: beforePC, privilege: beforePrivilege, error: String(error && error.stack || error) }); throw error; }
+    eventRecorder.emit("instruction", { pc: beforePC, nextPC: eventWord(vm.pc), privilegeBefore: beforePrivilege, privilegeAfter: vm.privilege, trapCountBefore: beforeTrapCount, trapCountAfter: vm.trapCount || 0, registersAfter: (vm.trapCount || 0) !== beforeTrapCount ? eventRegisters() : null });
+    return result;
+};
 /*
  * Find the early kernel zero-fill loop by its instruction sequence instead
  * of relying on a build-specific PC. The loop stores zero through x13,
@@ -717,6 +766,8 @@ for (steps = 0; steps < maxSteps; steps++) {
         }
     }
 }
+var eventJournalSummary = eventRecorder.close({ steps: steps, stopReason: inputWaitReached ? "input-wait" : (steps >= maxSteps ? "instruction-limit" : "unknown"), linuxInitReached: linuxInitReached, inputWaitReached: inputWaitReached, finalPC: wordHex(vm.pc), privilege: vm.privilege, trapCount: vm.trapCount || 0 });
+print("eventJournal=" + JSON.stringify(eventJournalSummary));
 print("linuxInitReached=" + linuxInitReached +
     " inputWaitReached=" + inputWaitReached +
     " stopReason=" + (inputWaitReached ? "input-wait" :
