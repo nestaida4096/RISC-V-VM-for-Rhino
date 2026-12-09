@@ -169,6 +169,12 @@ jobs:
           grep '^RV64TRACE {' "$trace_log" | sed 's/^RV64TRACE //' \
             > test-results/rv64-instruction-trace.jsonl
           gzip -1 test-results/rv64-instruction-trace.jsonl
+          gzip -t test-results/rv64-instruction-trace.jsonl.gz
+          test -s test-results/rv64-instruction-trace.jsonl.gz
+          grep -q '^RV64TRACE SUMMARY ' "$trace_log" || {
+            echo "::error::Append-only trace summary is missing; trace completeness is unverified."
+            exit 1
+          }
           grep -v '^RV64TRACE {' "$trace_log" \
             > test-results/rv64-linux-boot-summary.log
           mv test-results/rv64-linux-boot-summary.log "$trace_log"
