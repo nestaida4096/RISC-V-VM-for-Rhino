@@ -182,10 +182,11 @@ vm._setCSR = function (number, value) {
     }
     return result;
 };
+var traceTranslationActive = false;
 var originalReadCSR = vm.readCSR;
 vm.readCSR = function (number) {
     var value = originalReadCSR.call(vm, number);
-    traceRecorder.emit("csr-read", {
+    if (!traceTranslationActive) traceRecorder.emit("csr-read", {
         step: vm.steps || 0,
         pc: wordHex(vm.pc),
         privilege: vm.privilege,
@@ -365,8 +366,12 @@ function traceWalkSnapshot(walk, address, access) {
 }
 var tracedTranslateAddress = vm._translateAddress;
 vm._translateAddress = function (address, access) {
+    var physicalAddress;
+    var previousTranslationState = traceTranslationActive;
+    traceTranslationActive = true;
     try {
-        var physicalAddress = tracedTranslateAddress.call(vm, address, access);
+        physicalAddress = tracedTranslateAddress.call(vm, address, access);
+        traceTranslationActive = previousTranslationState;
         traceRecorder.emit("address-translation", {
             step: vm.steps || 0,
             pc: wordHex(vm.pc),
@@ -378,6 +383,7 @@ vm._translateAddress = function (address, access) {
         });
         return physicalAddress;
     } catch (translationError) {
+        traceTranslationActive = previousTranslationState;
         traceRecorder.emit("address-translation-fault", {
             step: vm.steps || 0,
             pc: wordHex(vm.pc),
@@ -749,12 +755,23 @@ function snapshotArchitecturalState() {
         uartOutputLength: vm.output.length
     };
 }
+traceRecorder.emit("trace-header", {
+    format: "rv64-jsonl",
+    schemaVersion: 1,
+    instructionEvents: "one per vm.step",
+    memoryEvents: "guest virtual and physical RAM/MMIO accesses",
+    translationEvents: "every virtual-to-physical translation attempt",
+    registerEvents: "every non-x0 register write",
+    csrEvents: "CSR reads and state changes; cycle/instret are derived from steps"
+});
 traceRecorder.emit("boot-state", {
     firmwareEntry: wordHex(boot.handoff.pc),
     kernelEntry: wordHex(bootInfo.kernelEntry),
     dtbAddress: wordHex(bootInfo.dtbAddress),
     initrdStart: wordHex(bootInfo.initrdStart),
     initrdEnd: wordHex(bootInfo.initrdEnd),
+    bootargs: "console=ttyS0 earlycon=sbi rdinit=/init",
+    isa: "rv64imac_zicsr_zifencei",
     ramBase: "0x80000000",
     ramSize: 128 * 1024 * 1024,
     state: snapshotArchitecturalState()
