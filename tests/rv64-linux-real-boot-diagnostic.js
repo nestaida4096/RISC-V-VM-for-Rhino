@@ -124,6 +124,7 @@ eventRecorder.emit("boot.images", { firmwareBytes: firmwareBytes.length, kernelB
 function eventWord(value) { return value && typeof value.hi === "number" ? W.toHex(value) : value; }
 function eventRegisters() { var out = [], ri; for (ri = 0; ri < 32; ri++) out.push(eventWord(vm.regs[ri])); return out; }
 function eventCSRs() { var out = {}, ck; for (ck in vm.csrs) if (Object.prototype.hasOwnProperty.call(vm.csrs, ck)) out[ck] = eventWord(vm.csrs[ck]); return out; }
+eventRecorder.emit("cpu.initial-state", { pc: eventWord(vm.pc), privilege: vm.privilege, halted: !!vm.halted, registers: eventRegisters(), csrs: eventCSRs(), clintMtime: eventWord(machine.platform.clint.getTime()), clintMtimecmp: eventWord(machine.platform.clint.getCompare()) });
 /* Every architectural register write is journaled at its source. */
 var recorderOriginalRegisterWrite = vm._write;
 vm._write = function (index, value) { eventRecorder.emit("register.write", { pc: eventWord(vm.pc), privilege: vm.privilege, register: index, value: eventWord(value) }); return recorderOriginalRegisterWrite.call(vm, index, value); };
