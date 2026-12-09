@@ -165,7 +165,16 @@ jobs:
             > test-results/rv64-linux-real-boot-diagnostic.log 2>&1
           status=$?
           set -e
-          cat test-results/rv64-linux-real-boot-diagnostic.log
+          trace_log=test-results/rv64-linux-real-boot-diagnostic.log
+          grep '^RV64TRACE {' "$trace_log" | sed 's/^RV64TRACE //' \
+            > test-results/rv64-instruction-trace.jsonl
+          gzip -1 test-results/rv64-instruction-trace.jsonl
+          grep -v '^RV64TRACE {' "$trace_log" \
+            > test-results/rv64-linux-boot-summary.log
+          mv test-results/rv64-linux-boot-summary.log "$trace_log"
+          echo "Append-only trace archive:"
+          ls -lh test-results/rv64-instruction-trace.jsonl.gz
+          tail -n 80 "$trace_log"
           if [ "$status" -ne 0 ]; then
             echo "Linux boot diagnostic process failed (exit $status)"
             exit "$status"
