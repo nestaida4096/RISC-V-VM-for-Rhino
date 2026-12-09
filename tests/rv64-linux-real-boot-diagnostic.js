@@ -456,8 +456,6 @@ var beforeTrapCount, trap;
  * immediately after OpenSBI executes MRET back to the caller.
  */
 var sbiCallEvents = [];
-var activeSbiCall = null;
-var sbiReturnEvents = [];
 function snapshotSbiRegisters() {
     return {
         a0: readRegister(10), a1: readRegister(11),
@@ -607,7 +605,10 @@ for (steps = 0; steps < maxSteps; steps++) {
             trap: {cause: 9, delegated: !!vm.lastTrap.delegated,
                 from: vm.lastTrap.from, to: vm.lastTrap.to,
                 trapPC: W.create(vm.pc.hi, vm.pc.lo)},
-            returned: true
+            returned: {
+                pcAfter: W.create(vm.pc.hi, vm.pc.lo),
+                registersAfter: snapshotSbiRegisters()
+            }
         });
     }
     if (pcTransitionEvents.length < 64 &&
@@ -855,7 +856,6 @@ if (memsetLoopTrace.first) {
 } else {
     print("  branch PC/instruction signature not observed");
 }
-print("MRET executions captured=" + sbiReturnEvents.length);
 print("OpenSBI/CPU trap trace=" + openSbiTrapEvents.length);
 for (var openTrapIndex = 0; openTrapIndex < openSbiTrapEvents.length; openTrapIndex++) {
     var openTrap = openSbiTrapEvents[openTrapIndex];
