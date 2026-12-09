@@ -393,6 +393,7 @@ vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
  */
 var traceFetchActive = false;
 var traceFetchHalves = [];
+var traceLastInstruction = null;
 var originalLoadVirtual16 = vm._loadVirtual16;
 vm._loadVirtual16 = function (address, access) {
     var value = originalLoadVirtual16.call(vm, address, access);
@@ -418,6 +419,7 @@ vm.step = function () {
     var raw = traceFetchHalves.length ?
         (traceFetchHalves[0] & 0xffff) : null;
     var length = 0;
+    traceLastInstruction = raw;
     if (raw !== null) {
         length = (raw & 3) === 3 ? 4 : 2;
         if (length === 4 && traceFetchHalves.length > 1) {
@@ -652,7 +654,7 @@ var uartLengthAtLastCheck = vm.output.length;
 var zeroFillLoop = {
     iterations: 0,
     first: null,
-    last: null,
+    last: null
 };
 /*
  * The latest boot spends time in Linux
@@ -711,6 +713,7 @@ for (steps = 0; steps < maxSteps; steps++) {
         
     }
     vm.step();
+    instructionBeforeStep = traceLastInstruction === null ? 0 : traceLastInstruction;
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
         vm.lastTrap.interrupt && (vm.lastTrap.cause === 7 || vm.lastTrap.cause === 5)) {
         timerInterruptEvents.push({
@@ -1008,6 +1011,7 @@ for (var pcEventIndex = 0; pcEventIndex < pcTransitionEvents.length; pcEventInde
         " privilege=" + pcEvent.privilegeBefore + "->" + pcEvent.privilegeAfter +
         " satp=" + wordHex(pcEvent.satp));
 }
+if (fault) {
     var rootTable = W.fromUnsigned32(0x81725000);
     var nonzeroRootEntries = [];
     for (var pteIndex = 0; pteIndex < 512; pteIndex++) {
