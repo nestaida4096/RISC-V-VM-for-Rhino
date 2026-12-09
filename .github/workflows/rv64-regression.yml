@@ -200,8 +200,7 @@ jobs:
           import glob, gzip, json, os
           paths = sorted(glob.glob("test-results/rv64-linux-events-*.jsonl.gz"))
           if not paths:
-              print("::warning::No RV64 event journal chunks were produced")
-              raise SystemExit(0)
+              raise SystemExit("No RV64 event journal chunks were produced")
           expected = 0
           last = None
           for path in paths:
@@ -215,7 +214,7 @@ jobs:
           print("RV64 event journal chunks=%d events=%d last=%s" %
                 (len(paths), expected, last.get("type") if last else None))
           if not last or last.get("type") != "journal.end":
-              print("::warning::Journal is incomplete: no clean journal.end record")
+              raise SystemExit("Journal is incomplete: no clean journal.end record")
           PY
           du -h test-results/rv64-linux-events-*.jsonl.gz 2>/dev/null | tail -n 10 || true
 
