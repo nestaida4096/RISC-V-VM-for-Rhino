@@ -158,12 +158,25 @@ vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
     finally { eventRecorder.emit("trap", { cause: cause, value: eventWord(value), interrupt: !!isInterrupt, before: before, after: { pc: eventWord(vm.pc), privilege: vm.privilege, registers: eventRegisters(), csrs: eventCSRs(), lastTrap: vm.lastTrap ? { cause: vm.lastTrap.cause, interrupt: vm.lastTrap.interrupt, delegated: vm.lastTrap.delegated, from: vm.lastTrap.from, to: vm.lastTrap.to } : null } }); }
     return result;
 };
+/* Every MMU translation is recorded with the walk result or exact failure. */
+var recorderOriginalTranslate = vm._translateAddress;
+vm._translateAddress = function (address, access) {
+    try {
+        var physical = recorderOriginalTranslate.apply(vm, arguments);
+        eventRecorder.emit("mmu.translate", { pc: eventWord(vm.pc), privilege: vm.privilege, virtualAddress: eventWord(address), access: access, physicalAddress: eventWord(physical), walk: vm.lastSv39Walk || null });
+        return physical;
+    } catch (error) {
+        eventRecorder.emit("mmu.translate.error", { pc: eventWord(vm.pc), privilege: vm.privilege, virtualAddress: eventWord(address), access: access, walk: vm.lastSv39Walk || null, error: String(error && error.message || error) });
+        throw error;
+    }
+};
 var recorderOriginalStep = vm.step;
 vm.step = function () {
-    var beforePC = eventWord(vm.pc), beforePrivilege = vm.privilege, beforeTrapCount = vm.trapCount || 0;
+    var beforePC = eventWord(vm.pc), beforePrivilege = vm.privilege, beforeTrapCount = vm.trapCount || 0, beforeOutputLength = vm.output.length;
     var result;
     try { result = recorderOriginalStep.apply(vm, arguments); }
     catch (error) { eventRecorder.emit("instruction.error", { pc: beforePC, privilege: beforePrivilege, error: String(error && error.stack || error) }); throw error; }
+    if (vm.output.length > beforeOutputLength) eventRecorder.emit("uart.output", { pc: beforePC, privilege: beforePrivilege, text: vm.output.substring(beforeOutputLength) });
     eventRecorder.emit("instruction", { pc: beforePC, nextPC: eventWord(vm.pc), privilegeBefore: beforePrivilege, privilegeAfter: vm.privilege, trapCountBefore: beforeTrapCount, trapCountAfter: vm.trapCount || 0, registersAfter: (vm.trapCount || 0) !== beforeTrapCount ? eventRegisters() : null });
     return result;
 };

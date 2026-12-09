@@ -193,7 +193,33 @@ jobs:
             grep '^UART tail=' "$log_file" | tail -n 1
           } > test-results/rv64-linux-boot-summary.txt
 
-      - name: Compress complete RV64 event journal\n        if: always()\n        run: |\n          if [ -s test-results/rv64-linux-events.jsonl ]; then\n            gzip -1 test-results/rv64-linux-events.jsonl\n            ls -lh test-results/rv64-linux-events.jsonl.gz\n          else\n            echo "::warning::Complete RV64 event journal was not produced"\n          fi\n\n      - name: Save RV64 Linux build cache
+      - name: Verify and compress complete RV64 event journal
+        if: always()
+        run: |
+          journal=test-results/rv64-linux-events.jsonl
+          if [ -s "$journal" ]; then
+            python3 - "$journal" <<'PY'
+          import json, sys
+          expected = 0
+          last = None
+          with open(sys.argv[1], "r", encoding="utf-8") as stream:
+              for line in stream:
+                  event = json.loads(line)
+                  if event.get("seq") != expected:
+                      raise SystemExit("event journal sequence gap at %d" % expected)
+                  expected += 1
+                  last = event
+          if not last or last.get("type") != "journal.end":
+              raise SystemExit("event journal has no clean journal.end record")
+          print("Complete event journal verified: %d events" % expected)
+          PY
+            gzip -1 "$journal"
+            ls -lh "$journal.gz"
+          else
+            echo "::warning::Complete RV64 event journal was not produced"
+          fi
+
+      - name: Save RV64 Linux build cache
         if: ${{ !cancelled() }}
         uses: actions/cache/save@v4
         with:
