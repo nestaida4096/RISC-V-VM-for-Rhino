@@ -160,15 +160,15 @@ jobs:
         run: |
           mkdir -p test-results
           set +e
+          set -o pipefail
           timeout --signal=TERM --kill-after=30s 320m \
             "${JS_BIN}" tests/rv64-linux-real-boot-diagnostic.js \
-            > test-results/rv64-linux-real-boot-diagnostic.log 2>&1
-          status=$?
+            2>&1 \
+            | tee >(sed -n 's/^RV64TRACE {/{/p' | gzip -1 > test-results/rv64-instruction-trace.jsonl.gz) \
+            | grep -v '^RV64TRACE {' > test-results/rv64-linux-real-boot-diagnostic.log
+          status=${PIPESTATUS[0]}
           set -e
           trace_log=test-results/rv64-linux-real-boot-diagnostic.log
-          grep '^RV64TRACE {' "$trace_log" | sed 's/^RV64TRACE //' \
-            > test-results/rv64-instruction-trace.jsonl
-          gzip -1 test-results/rv64-instruction-trace.jsonl
           gzip -t test-results/rv64-instruction-trace.jsonl.gz
           test -s test-results/rv64-instruction-trace.jsonl.gz
           grep -q '^RV64TRACE SUMMARY ' "$trace_log" || {
