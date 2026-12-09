@@ -468,9 +468,20 @@ function snapshotSbiRegisters() {
     };
 }
 var uartLengthAtLastCheck = vm.output.length;
+var traceFetchHalves = [];
+var originalLoadVirtual16 = vm._loadVirtual16;
+vm._loadVirtual16 = function (address, access) {
+    var result = originalLoadVirtual16.call(vm, address, access);
+    if (access === "fetch" && traceFetchHalves.length < 2) {
+        traceFetchHalves.push(result & 0xffff);
+    }
+    return result;
+};
 var pcSampleCounts = {};
 var pcSampleInstructions = {};
-var recentExecution = [];
+var recentExecution = new Array(96);
+var recentExecutionNext = 0;
+var recentExecutionCount = 0;
 var zeroFillLoop = {
     iterations: 0,
     first: null,
@@ -500,18 +511,15 @@ for (steps = 0; steps < maxSteps; steps++) {
     traceKernelSetup();
     var privilegeBeforeStep = vm.privilege;
     var instructionBeforeStep = 0;
-    try {
-        /* PC is virtual in S-mode. Decode the trace instruction from the same
-         * translated physical address used by the CPU fetch path; vm.load32(PC)
-         * alone incorrectly reads the physical address space for high-half PCs. */
-        var traceInstructionAddress = originalTranslateAddress.call(vm,
-            pcBeforeStep, "fetch");
-        instructionBeforeStep = vm.load32(traceInstructionAddress) >>> 0;
-    } catch (ignoredInstructionRead) {}
+    var sampledPcKey = null;
+    var mepcBeforeStep = W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
+        (vm.csrs[0x341] || W.create(0, 0)).lo);
+    var mstatusBeforeStep = W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
+        (vm.csrs[0x300] || W.create(0, 0)).lo);
+    traceFetchHalves.length = 0;
     if ((steps & 255) === 0) {
-        var sampledPcKey = wordHex(pcBeforeStep);
+        sampledPcKey = wordHex(pcBeforeStep);
         pcSampleCounts[sampledPcKey] = (pcSampleCounts[sampledPcKey] || 0) + 1;
-        pcSampleInstructions[sampledPcKey] = instructionBeforeStep;
     }
     /*
      * The current Linux trace shows a possible early BSS/memory-clear loop.
@@ -520,7 +528,7 @@ for (steps = 0; steps < maxSteps; steps++) {
      */
     if ((pcBeforeStep.hi >>> 0) === 0xffffffff &&
         (pcBeforeStep.lo >>> 0) === 0x8097cde8 &&
-        instructionBeforeStep === 0xf6d2eee3) {
+        true) {
         memsetLoopTrace.hits++;
         var memsetState = {
             hit: memsetLoopTrace.hits,
@@ -557,8 +565,20 @@ for (steps = 0; steps < maxSteps; steps++) {
             zeroFillLoop.samples.push(zeroFillState);
         }
     }
-    recentExecution.push({pc: pcBeforeStep, instruction: instructionBeforeStep, privilege: privilegeBeforeStep});
-    if (recentExecution.length > 96) recentExecution.shift();
+    vm.step();
+    if (traceFetchHalves.length > 0) {
+        instructionBeforeStep = traceFetchHalves[0] & 0xffff;
+        if ((instructionBeforeStep & 3) === 3 && traceFetchHalves.length > 1) {
+            instructionBeforeStep = (instructionBeforeStep |
+                (traceFetchHalves[1] << 16)) >>> 0;
+        }
+    }
+    if (sampledPcKey !== null) pcSampleInstructions[sampledPcKey] = instructionBeforeStep;
+    recentExecution[recentExecutionNext] = {
+        pc: pcBeforeStep, instruction: instructionBeforeStep, privilege: privilegeBeforeStep
+    };
+    recentExecutionNext = (recentExecutionNext + 1) % 96;
+    if (recentExecutionCount < 96) recentExecutionCount++;
     var sbiCallBefore = privilegeBeforeStep === 1 &&
         instructionBeforeStep === 0x00000073 ? {
             pc: pcBeforeStep,
@@ -569,12 +589,9 @@ for (steps = 0; steps < maxSteps; steps++) {
     var mretBefore = privilegeBeforeStep === 3 &&
         instructionBeforeStep === 0x30200073 ? {
             pc: pcBeforeStep,
-            mepc: W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
-                (vm.csrs[0x341] || W.create(0, 0)).lo),
-            mstatus: W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
-                (vm.csrs[0x300] || W.create(0, 0)).lo)
+            mepc: mepcBeforeStep,
+            mstatus: mstatusBeforeStep
         } : null;
-    vm.step();
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
         vm.lastTrap.interrupt && (vm.lastTrap.cause === 7 || vm.lastTrap.cause === 5) &&
         timerInterruptEvents.length < 128) {
@@ -840,7 +857,12 @@ pcHotspots.sort(function (a,b) { return b.count-a.count; });
 print("Sampled PC hotspots (1 sample / 256 instructions):");
 for (var hotIndex=0; hotIndex<Math.min(16,pcHotspots.length); hotIndex++) { var hot=pcHotspots[hotIndex]; print("  PC="+hot.pc+" samples="+hot.count+" insn=0x"+(hot.instruction>>>0).toString(16)); }
 print("Last executed instructions:");
-for (var recentIndex=0; recentIndex<recentExecution.length; recentIndex++) { var recent=recentExecution[recentIndex]; print("  PC="+wordHex(recent.pc)+" privilege="+recent.privilege+" insn=0x"+(recent.instruction>>>0).toString(16)); }
+var recentStart = recentExecutionCount === 96 ? recentExecutionNext : 0;
+for (var recentIndex = 0; recentIndex < recentExecutionCount; recentIndex++) {
+    var recent = recentExecution[(recentStart + recentIndex) % 96];
+    print("  PC=" + wordHex(recent.pc) + " privilege=" + recent.privilege +
+        " insn=0x" + (recent.instruction >>> 0).toString(16));
+}
 print("Zero-fill loop at " + wordHex(zeroFillLoopAddress) +
     " iterations=" + zeroFillLoop.iterations);
 if (zeroFillLoop.first) {
