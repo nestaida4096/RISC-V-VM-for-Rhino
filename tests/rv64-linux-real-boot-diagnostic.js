@@ -271,6 +271,22 @@ vm._pendingInterrupt = function () {
     var watched = pc && pc.hi === 0 &&
         (pc.lo >>> 0) >= 0x80201030 && (pc.lo >>> 0) <= 0x80201070;
     var selected = originalPendingInterrupt.call(this);
+    var pendingMip = W.create((this.csrs[0x344] || W.create(0, 0)).hi,
+        (this.csrs[0x344] || W.create(0, 0)).lo);
+    var pendingMie = W.create((this.csrs[0x304] || W.create(0, 0)).hi,
+        (this.csrs[0x304] || W.create(0, 0)).lo);
+    if (selected >= 0 || !W.isZero(pendingMip) || !W.isZero(pendingMie)) {
+        traceRecorder.emit("interrupt-pending", {
+            step: this.steps || 0,
+            pc: wordHex(this.pc),
+            privilege: this.privilege,
+            mstatus: wordHex(this.csrs[0x300] || W.create(0, 0)),
+            mie: wordHex(pendingMie),
+            mip: wordHex(pendingMip),
+            mideleg: wordHex(this.csrs[0x303] || W.create(0, 0)),
+            selectedCause: selected
+        });
+    }
     if (watched) {
         kernelPendingInterruptEvents.push({
             pc: W.create(pc.hi, pc.lo),
