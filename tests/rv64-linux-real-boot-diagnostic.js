@@ -333,6 +333,63 @@ vm._translateAddress = function (address, access) {
     }
     return originalTranslateAddress.call(vm, address, access);
 };
+function traceWalkSnapshot(walk, address, access) {
+    if (!walk || !walk.virtualAddress ||
+        !W.equal(walk.virtualAddress, address) || walk.access !== access) return null;
+    var result = {
+        outcome: walk.outcome,
+        access: walk.access,
+        virtualAddress: wordHex(walk.virtualAddress),
+        satp: wordHex(walk.satp),
+        privilege: walk.privilege,
+        effectivePrivilege: walk.effectivePrivilege,
+        tlb: walk.tlb,
+        failedLevel: walk.failedLevel,
+        leafLevel: walk.leafLevel,
+        physicalAddress: walk.physicalAddress ? wordHex(walk.physicalAddress) : null,
+        error: walk.error || null,
+        steps: []
+    };
+    var walkIndex;
+    for (walkIndex = 0; walkIndex < walk.steps.length; walkIndex++) {
+        var walkStep = walk.steps[walkIndex];
+        result.steps.push({
+            level: walkStep.level,
+            tablePpn: wordHex(walkStep.tablePpn),
+            pteAddress: wordHex(walkStep.pteAddress),
+            pte: wordHex(walkStep.pte),
+            flags: walkStep.flags
+        });
+    }
+    return result;
+}
+var tracedTranslateAddress = vm._translateAddress;
+vm._translateAddress = function (address, access) {
+    try {
+        var physicalAddress = tracedTranslateAddress.call(vm, address, access);
+        traceRecorder.emit("address-translation", {
+            step: vm.steps || 0,
+            pc: wordHex(vm.pc),
+            privilege: vm.privilege,
+            access: access,
+            virtualAddress: wordHex(address),
+            physicalAddress: wordHex(physicalAddress),
+            walk: traceWalkSnapshot(vm.lastSv39Walk, address, access)
+        });
+        return physicalAddress;
+    } catch (translationError) {
+        traceRecorder.emit("address-translation-fault", {
+            step: vm.steps || 0,
+            pc: wordHex(vm.pc),
+            privilege: vm.privilege,
+            access: access,
+            virtualAddress: wordHex(address),
+            error: String(translationError && translationError.message || translationError),
+            walk: traceWalkSnapshot(vm.lastSv39Walk, address, access)
+        });
+        throw translationError;
+    }
+};
 var originalEnterTrap = vm._enterTrap;
 vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
     var watchedKernelTrap = faultPC && faultPC.hi === 0 &&
@@ -623,8 +680,8 @@ print("OpenSBI entry=" + wordHex(boot.handoff.pc) +
     " DTB=" + wordHex(bootInfo.dtbAddress) +
     " initrd=" + wordHex(bootInfo.initrdStart) + ".." + wordHex(bootInfo.initrdEnd));
 
-/* The diagnostic stops at the interactive initramfs prompt. Keep the
- * instruction budget bounded while minimizing host-side tracing overhead. */
+/* The diagnostic stops at the interactive initramfs prompt. The instruction
+ * budget remains bounded; the trace itself is append-only and unbounded. */
 var maxSteps = 160000000;
 var steps = 0;
 var postFaultSteps = 0;
@@ -660,7 +717,7 @@ var zeroFillLoop = {
  * The latest boot spends time in Linux
  * __memset. At the identified RV64 unrolled-loop branch, capture its
  * destination cursor and end pointer to distinguish slow progress from
- * a non-advancing loop. This is diagnostic-only and bounded.
+ * a non-advancing loop. Every iteration is also present in the full trace.
  */
 var memsetLoopTrace = { hits: 0, first: null, last: null };
 var linuxInitReached = false;
