@@ -112,6 +112,7 @@ jobs:
             rv64-privileged-smoke.js
             rv64-a-extension-smoke.js
             rv64-linux-image-smoke.js
+            rv64-trace-recorder-smoke.js
           )
           failed=0
           for test_file in "${tests[@]}"; do
