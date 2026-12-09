@@ -272,7 +272,7 @@ vm._pendingInterrupt = function () {
     var watched = pc && pc.hi === 0 &&
         (pc.lo >>> 0) >= 0x80201030 && (pc.lo >>> 0) <= 0x80201070;
     var selected = originalPendingInterrupt.call(this);
-    if (watched && kernelPendingInterruptEvents.length < 96) {
+    if (watched) {
         kernelPendingInterruptEvents.push({
             pc: W.create(pc.hi, pc.lo),
             privilege: this.privilege,
@@ -315,7 +315,7 @@ vm._translateAddress = function (address, access) {
             throw kernelError;
         }
     }
-    if (isHigh && access === "fetch" && virtualFetchEvents.length < 32) {
+    if (isHigh && access === "fetch") {
         var event = {
             pc: W.create(vm.pc.hi, vm.pc.lo),
             address: W.create(address.hi, address.lo),
@@ -339,7 +339,7 @@ var originalEnterTrap = vm._enterTrap;
 vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
     var watchedKernelTrap = faultPC && faultPC.hi === 0 &&
         (faultPC.lo >>> 0) >= 0x80201030 && (faultPC.lo >>> 0) <= 0x80201070;
-    if (watchedKernelTrap && kernelTrapEntryEvents.length < 32) {
+    if (watchedKernelTrap) {
         var kernelTrap = {
             cause: cause,
             interruptArgument: !!isInterrupt,
@@ -374,7 +374,7 @@ vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
         kernelTrapEntryEvents.push(kernelTrap);
         return kernelTrapResult;
     }
-    if (trapEntryEvents.length < 32 && faultPC &&
+    if (faultPC &&
         (faultPC.hi >>> 0) >= 0x80000000) {
         trapEntryEvents.push({
             cause: cause,
@@ -618,32 +618,6 @@ var originalLoad64 = vm.load64;
  * SATP root observed in the current boot is 0x81725000; this window lets the
  * diagnostic distinguish an absent page-table write from a bad read path.
  */
-var pageTableWriteLog = [];
-var watchedWriteStart = W.fromUnsigned32(0x81700000);
-var watchedWriteEnd = W.fromUnsigned32(0x81740000);
-function watchWrite(kind, address, value) {
-    if (W.compareUnsigned(address, watchedWriteStart) >= 0 &&
-        W.compareUnsigned(address, watchedWriteEnd) < 0) {
-        var isZero = value && typeof value.hi === "number" ?
-            W.isZero(value) : ((value >>> 0) === 0);
-        if (!isZero) {
-            pageTableWriteLog.push({
-                kind: kind,
-                address: W.create(address.hi, address.lo),
-                value: value && typeof value.hi === "number" ?
-                    W.create(value.hi, value.lo) : value
-            });
-            if (pageTableWriteLog.length > 128) pageTableWriteLog.shift();
-        }
-    }
-}
-["store8", "store16", "store32", "store64"].forEach(function (name) {
-    var original = vm[name];
-    vm[name] = function (address, value) {
-        watchWrite(name, address, value);
-        return original.call(vm, address, value);
-    };
-});
 print("Kernel instructions near SATP switch:");
 for (var codeAddress = 0x80201030; codeAddress <= 0x80201060; codeAddress += 4) {
     print("  PA=0x" + codeAddress.toString(16) +
@@ -699,8 +673,6 @@ var synchronousTrapCounts = {};
 var interruptTrapCounts = {};
 var synchronousMemoryEvents = [];
 var timerInterruptEvents = [];
-var timerStateSamples = [];
-var nextTimerSampleStep = 1000000;
 var openSbiTrapEvents = [];
 var beforeTrapCount, trap;
 /*
@@ -719,11 +691,6 @@ function snapshotSbiRegisters() {
 var uartLengthAtLastCheck = vm.output.length;
 /* Decode only sampled PCs. Wrapping every guest instruction fetch adds a
  * host call to every halfword fetch and materially slows this long boot. */
-var pcSampleCounts = {};
-var pcSampleInstructions = {};
-var recentExecution = new Array(96);
-var recentExecutionNext = 0;
-var recentExecutionCount = 0;
 var zeroFillLoop = {
     iterations: 0,
     first: null,
@@ -754,16 +721,6 @@ for (steps = 0; steps < maxSteps; steps++) {
     var privilegeBeforeStep = vm.privilege;
     var instructionBeforeStep = 0;
     var sampledPcKey = null;
-    if ((steps & 255) === 0) {
-        sampledPcKey = wordHex(pcBeforeStep);
-        pcSampleCounts[sampledPcKey] = (pcSampleCounts[sampledPcKey] || 0) + 1;
-        try {
-            var sampledPhysicalAddress = originalTranslateAddress.call(vm,
-                pcBeforeStep, "fetch");
-            instructionBeforeStep = vm.load32(sampledPhysicalAddress) >>> 0;
-        } catch (ignoredSampleFetch) {}
-        pcSampleInstructions[sampledPcKey] = instructionBeforeStep;
-    }
     /*
      * The current Linux trace shows a possible early BSS/memory-clear loop.
      * Capture its loop bound registers without retaining an unbounded trace.
@@ -785,12 +742,7 @@ for (steps = 0; steps < maxSteps; steps++) {
         };
         if (!memsetLoopTrace.first) memsetLoopTrace.first = memsetState;
         memsetLoopTrace.last = memsetState;
-        if (memsetLoopTrace.samples.length < 8 ||
-            (memsetLoopTrace.hits % 4096) === 0) {
-            if (memsetLoopTrace.samples.length < 24) {
-                memsetLoopTrace.samples.push(memsetState);
-            }
-        }
+
     }
     if (zeroFillLoopAddress && W.equal(pcBeforeStep, zeroFillLoopAddress)) {
         var zeroFillState = {
@@ -801,21 +753,12 @@ for (steps = 0; steps < maxSteps; steps++) {
         zeroFillLoop.iterations++;
         if (!zeroFillLoop.first) zeroFillLoop.first = zeroFillState;
         zeroFillLoop.last = zeroFillState;
-        if (zeroFillLoop.samples.length < 4 ||
-            (zeroFillLoop.iterations & 0xfffff) === 0) {
-            zeroFillState.iteration = zeroFillLoop.iterations;
-            zeroFillLoop.samples.push(zeroFillState);
-        }
+        
     }
     vm.step();
-    recentExecution[recentExecutionNext] = {
-        pc: pcBeforeStep, instruction: instructionBeforeStep, privilege: privilegeBeforeStep
-    };
-    recentExecutionNext = (recentExecutionNext + 1) % 96;
-    if (recentExecutionCount < 96) recentExecutionCount++;
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
         vm.lastTrap.interrupt && (vm.lastTrap.cause === 7 || vm.lastTrap.cause === 5) &&
-        timerInterruptEvents.length < 128) {
+        true) {
         timerInterruptEvents.push({
             step: steps,
             cause: vm.lastTrap.cause,
@@ -831,20 +774,6 @@ for (steps = 0; steps < maxSteps; steps++) {
             mie: W.create((vm.csrs[0x304] || W.create(0, 0)).hi,
                 (vm.csrs[0x304] || W.create(0, 0)).lo)
         });
-    }
-    if (steps >= nextTimerSampleStep) {
-        timerStateSamples.push({
-            step: steps,
-            mtime: machine.platform.clint.getTime(),
-            mtimecmp: machine.platform.clint.getCompare(),
-            mip: W.create((vm.csrs[0x344] || W.create(0, 0)).hi,
-                (vm.csrs[0x344] || W.create(0, 0)).lo),
-            mie: W.create((vm.csrs[0x304] || W.create(0, 0)).hi,
-                (vm.csrs[0x304] || W.create(0, 0)).lo),
-            privilege: vm.privilege,
-            pc: W.create(vm.pc.hi, vm.pc.lo)
-        });
-        nextTimerSampleStep += 1000000;
     }
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
         !vm.lastTrap.interrupt && vm.lastTrap.cause === 9 &&
@@ -863,7 +792,7 @@ for (steps = 0; steps < maxSteps; steps++) {
             }
         });
     }
-    if (pcTransitionEvents.length < 64 &&
+    if (
         ((pcBeforeStep.hi >>> 16) !== (vm.pc.hi >>> 16) ||
          ((pcBeforeStep.hi & 0x80000000) === 0 && (vm.pc.hi & 0x80000000) !== 0))) {
         pcTransitionEvents.push({
@@ -877,7 +806,7 @@ for (steps = 0; steps < maxSteps; steps++) {
         trap = vm.lastTrap;
         var trapCountsForKind = trap.interrupt ? interruptTrapCounts : synchronousTrapCounts;
         trapCountsForKind[trap.cause] = (trapCountsForKind[trap.cause] || 0) + 1;
-        if (!trap.interrupt && synchronousMemoryEvents.length < 64 &&
+        if (!trap.interrupt &&
             [1, 4, 5, 6, 7, 12, 13, 15].indexOf(trap.cause) >= 0) {
             var trapValue = trap.value && trap.value.hi !== undefined ?
                 W.create(trap.value.hi, trap.value.lo) : W.create(0, 0);
@@ -906,7 +835,7 @@ for (steps = 0; steps < maxSteps; steps++) {
                 walkOutcome: lastWalk ? lastWalk.outcome : null
             });
         }
-        if (openSbiTrapEvents.length < 64) {
+        {
             /* Reuse the instruction decoded through the guest translation path above.
              * vm.load32(virtualPC) would incorrectly treat a high-half VA as a PA. */
             var instructionAtTrap = trap.cause === 9 ? 0x00000073 :
@@ -1030,17 +959,6 @@ for (var timerEventIndex = 0; timerEventIndex < timerInterruptEvents.length; tim
         " mtimecmp=" + wordHex(timerEvent.mtimecmp) +
         " mip=" + wordHex(timerEvent.mip) + " mie=" + wordHex(timerEvent.mie));
 }
-print("Timer state samples=" + timerStateSamples.length);
-for (var timerSampleIndex = 0; timerSampleIndex < timerStateSamples.length; timerSampleIndex++) {
-    var timerSample = timerStateSamples[timerSampleIndex];
-    print("  step=" + timerSample.step +
-        " PC=" + wordHex(timerSample.pc) +
-        " privilege=" + timerSample.privilege +
-        " mtime=" + wordHex(timerSample.mtime) +
-        " mtimecmp=" + wordHex(timerSample.mtimecmp) +
-        " mip=" + wordHex(timerSample.mip) +
-        " mie=" + wordHex(timerSample.mie));
-}
 print("SBI S-mode ECALLs captured=" + sbiCallEvents.length);
 for (var sbiIndex = 0; sbiIndex < sbiCallEvents.length; sbiIndex++) {
     var sbiEvent = sbiCallEvents[sbiIndex];
@@ -1060,17 +978,6 @@ for (var sbiIndex = 0; sbiIndex < sbiCallEvents.length; sbiIndex++) {
             " error(a0)=" + wordHex(sbiReturned.registersAfter.a0) +
             " value(a1)=" + wordHex(sbiReturned.registersAfter.a1) : ""));
 }
-var pcHotspots = Object.keys(pcSampleCounts).map(function (key) { return {pc:key,count:pcSampleCounts[key],instruction:pcSampleInstructions[key]}; });
-pcHotspots.sort(function (a,b) { return b.count-a.count; });
-print("Sampled PC hotspots (1 sample / 256 instructions):");
-for (var hotIndex=0; hotIndex<Math.min(16,pcHotspots.length); hotIndex++) { var hot=pcHotspots[hotIndex]; print("  PC="+hot.pc+" samples="+hot.count+" insn=0x"+(hot.instruction>>>0).toString(16)); }
-print("Last executed instructions:");
-var recentStart = recentExecutionCount === 96 ? recentExecutionNext : 0;
-for (var recentIndex = 0; recentIndex < recentExecutionCount; recentIndex++) {
-    var recent = recentExecution[(recentStart + recentIndex) % 96];
-    print("  PC=" + wordHex(recent.pc) + " privilege=" + recent.privilege +
-        " insn=0x" + (recent.instruction >>> 0).toString(16));
-}
 print("Zero-fill loop at " + wordHex(zeroFillLoopAddress) +
     " iterations=" + zeroFillLoop.iterations);
 if (zeroFillLoop.first) {
@@ -1080,12 +987,6 @@ if (zeroFillLoop.first) {
     print("  last: step=" + zeroFillLoop.last.step +
         " x13=" + wordHex(zeroFillLoop.last.x13) +
         " x14=" + wordHex(zeroFillLoop.last.x14));
-    for (var zeroFillIndex = 0; zeroFillIndex < zeroFillLoop.samples.length; zeroFillIndex++) {
-        var zeroFillSample = zeroFillLoop.samples[zeroFillIndex];
-        print("  sample: iteration=" + zeroFillSample.iteration +
-            " step=" + zeroFillSample.step +
-            " x13=" + wordHex(zeroFillSample.x13) +
-            " x14=" + wordHex(zeroFillSample.x14));
     }
 }
 print("Linux __memset loop branch hits=" + memsetLoopTrace.hits);
@@ -1100,13 +1001,6 @@ if (memsetLoopTrace.first) {
         " t0=" + wordHex(memsetLast.destinationCursor) +
         " end=" + wordHex(memsetLast.endAddress) +
         " length=" + wordHex(memsetLast.requestedLength));
-    for (var memsetIndex = 0; memsetIndex < memsetLoopTrace.samples.length; memsetIndex++) {
-        var memsetSample = memsetLoopTrace.samples[memsetIndex];
-        print("  sample: hit=" + memsetSample.hit +
-            " step=" + memsetSample.step +
-            " t0=" + wordHex(memsetSample.destinationCursor) +
-            " end=" + wordHex(memsetSample.endAddress) +
-            " length=" + wordHex(memsetSample.requestedLength));
     }
 } else {
     print("  branch PC/instruction signature not observed");
@@ -1300,13 +1194,6 @@ for (var pcEventIndex = 0; pcEventIndex < pcTransitionEvents.length; pcEventInde
     }
     print("Root table nonzero PTEs=" +
         (nonzeroRootEntries.length ? nonzeroRootEntries.join(",") : "(none)"));
-    print("Watched kernel-window writes=" + pageTableWriteLog.length);
-    for (var writeIndex = 0; writeIndex < pageTableWriteLog.length; writeIndex++) {
-        var write = pageTableWriteLog[writeIndex];
-        print("  " + write.kind + " address=" + wordHex(write.address) +
-            " value=" + (write.value && typeof write.value.hi === "number" ?
-                wordHex(write.value) : "0x" + (write.value >>> 0).toString(16)));
-    }
 } else {
     print("No S-mode memory fault observed within the diagnostic step limit.");
     printWalk(vm.lastSv39Walk);
