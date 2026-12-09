@@ -527,8 +527,7 @@ for (steps = 0; steps < maxSteps; steps++) {
      * PC 0x802010b8 is the observed bne x13,x14,-6 instruction.
      */
     if ((pcBeforeStep.hi >>> 0) === 0xffffffff &&
-        (pcBeforeStep.lo >>> 0) === 0x8097cde8 &&
-        true) {
+        (pcBeforeStep.lo >>> 0) === 0x8097cde8) {
         memsetLoopTrace.hits++;
         var memsetState = {
             hit: memsetLoopTrace.hits,
