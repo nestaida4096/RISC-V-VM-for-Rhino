@@ -164,6 +164,18 @@ function readRootEntry(rootPpn, index) {
     var rootAddress = W.shiftLeft(rootPpn, 12);
     return vm.load64(W.add(rootAddress, W.fromUnsigned32(index * 8)));
 }
+var originalReadCSR = vm.readCSR;
+vm.readCSR = function (number) {
+    var value = originalReadCSR.call(vm, number);
+    traceRecorder.emit("csr-read", {
+        step: vm.steps || 0,
+        pc: wordHex(vm.pc),
+        privilege: vm.privilege,
+        csr: "0x" + number.toString(16),
+        value: wordHex(value)
+    });
+    return value;
+};
 var originalWriteCSR = vm.writeCSR;
 vm.writeCSR = function (number, value) {
     if (number === 0x180) {
