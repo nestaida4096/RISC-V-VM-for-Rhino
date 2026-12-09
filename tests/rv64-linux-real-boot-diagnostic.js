@@ -737,7 +737,7 @@ for (steps = 0; steps < maxSteps; steps++) {
     var instructionBeforeStep = 0;
     /*
      * The current Linux trace shows a possible early BSS/memory-clear loop.
-     * Capture its loop bound registers without retaining an unbounded trace.
+     * Capture its loop bound registers as an additional human-readable summary.
      * PC 0x802010b8 is the observed bne x13,x14,-6 instruction.
      */
     if ((pcBeforeStep.hi >>> 0) === 0xffffffff &&
