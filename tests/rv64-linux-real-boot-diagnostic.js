@@ -485,23 +485,27 @@ vm._loadVirtual64 = function (address) {
 };
 var originalVirtualStore8 = vm._storeVirtual8;
 vm._storeVirtual8 = function (address, value) {
+    var result = originalVirtualStore8.call(vm, address, value);
     traceMemoryEvent("memory-write", 1, address, value, "store");
-    return originalVirtualStore8.call(vm, address, value);
+    return result;
 };
 var originalVirtualStore16 = vm._storeVirtual16;
 vm._storeVirtual16 = function (address, value) {
+    var result = originalVirtualStore16.call(vm, address, value);
     traceMemoryEvent("memory-write", 2, address, value, "store");
-    return originalVirtualStore16.call(vm, address, value);
+    return result;
 };
 var originalVirtualStore32 = vm._storeVirtual32;
 vm._storeVirtual32 = function (address, value) {
+    var result = originalVirtualStore32.call(vm, address, value);
     traceMemoryEvent("memory-write", 4, address, value, "store");
-    return originalVirtualStore32.call(vm, address, value);
+    return result;
 };
 var originalVirtualStore64 = vm._storeVirtual64;
 vm._storeVirtual64 = function (address, value) {
+    var result = originalVirtualStore64.call(vm, address, value);
     traceMemoryEvent("memory-write", 8, address, value, "store");
-    return originalVirtualStore64.call(vm, address, value);
+    return result;
 };
 var originalRegisterWrite = vm._write;
 vm._write = function (index, value) {
