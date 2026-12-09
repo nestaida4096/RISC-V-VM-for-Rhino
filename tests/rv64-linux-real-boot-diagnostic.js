@@ -127,9 +127,17 @@ function eventCSRs() { var out = {}, ck; for (ck in vm.csrs) if (Object.prototyp
 /* Every architectural register write is journaled at its source. */
 var recorderOriginalRegisterWrite = vm._write;
 vm._write = function (index, value) { eventRecorder.emit("register.write", { pc: eventWord(vm.pc), privilege: vm.privilege, register: index, value: eventWord(value) }); return recorderOriginalRegisterWrite.call(vm, index, value); };
-/* All CSR writes, not just SATP, are recorded. */
-var recorderOriginalWriteCSR = vm.writeCSR;
-vm.writeCSR = function (number, value) { eventRecorder.emit("csr.write", { pc: eventWord(vm.pc), privilege: vm.privilege, csr: number, value: eventWord(value) }); return recorderOriginalWriteCSR.call(vm, number, value); };
+/* Record every actual CSR state change, including cycle/instret updates. */
+var recorderOriginalSetCSR = vm._setCSR;
+vm._setCSR = function (number, value) {
+    var oldValue = vm.csrs[number] || W.create(0, 0);
+    var result = recorderOriginalSetCSR.call(vm, number, value);
+    var newValue = vm.csrs[number] || W.create(0, 0);
+    if (!W.equal(oldValue, newValue)) {
+        eventRecorder.emit("csr.change", { pc: eventWord(vm.pc), privilege: vm.privilege, csr: number, oldValue: eventWord(oldValue), newValue: eventWord(newValue) });
+    }
+    return result;
+};
 /* Record every translated virtual memory read, including both halves of fetches. */
 ["_loadVirtual8", "_loadVirtual16", "_loadVirtual32", "_loadVirtual64"].forEach(function (method) {
     if (typeof vm[method] !== "function") return;
@@ -177,7 +185,7 @@ vm.step = function () {
     try { result = recorderOriginalStep.apply(vm, arguments); }
     catch (error) { eventRecorder.emit("instruction.error", { pc: beforePC, privilege: beforePrivilege, error: String(error && error.stack || error) }); throw error; }
     if (vm.output.length > beforeOutputLength) eventRecorder.emit("uart.output", { pc: beforePC, privilege: beforePrivilege, text: vm.output.substring(beforeOutputLength) });
-    eventRecorder.emit("instruction", { pc: beforePC, nextPC: eventWord(vm.pc), privilegeBefore: beforePrivilege, privilegeAfter: vm.privilege, trapCountBefore: beforeTrapCount, trapCountAfter: vm.trapCount || 0, registersAfter: (vm.trapCount || 0) !== beforeTrapCount ? eventRegisters() : null });
+    eventRecorder.emit("instruction", { pc: beforePC, nextPC: eventWord(vm.pc), privilegeBefore: beforePrivilege, privilegeAfter: vm.privilege, trapCountBefore: beforeTrapCount, trapCountAfter: vm.trapCount || 0, halted: !!vm.halted, registersAfter: (vm.trapCount || 0) !== beforeTrapCount ? eventRegisters() : null });
     return result;
 };
 /*
