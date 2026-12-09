@@ -119,7 +119,7 @@ var bootInfo = RV64LinuxImage.prepare(machine, kernelBytes, initrdBytes, {
 });
 var boot = RV64OpenSBI.launchLinux(machine, firmwareBytes, bootInfo);
 var vm = machine.vm;
-var eventRecorder = RV64EventRecorder.openFile("test-results/rv64-linux-events.jsonl", { flushEvery: 2048 });
+var eventRecorder = RV64EventRecorder.openChunkedGzip("test-results/rv64-linux-events-", { flushEvery: 2048, maxEventsPerFile: 1000000 });
 eventRecorder.emit("boot.images", { firmwareBytes: firmwareBytes.length, kernelBytes: kernelBytes.length, initrdBytes: initrdBytes.length, kernelEntry: wordHex(bootInfo.kernelEntry), dtb: wordHex(bootInfo.dtbAddress), initrdStart: wordHex(bootInfo.initrdStart), initrdEnd: wordHex(bootInfo.initrdEnd) });
 function eventWord(value) { return value && typeof value.hi === "number" ? W.toHex(value) : value; }
 function eventRegisters() { var out = [], ri; for (ri = 0; ri < 32; ri++) out.push(eventWord(vm.regs[ri])); return out; }

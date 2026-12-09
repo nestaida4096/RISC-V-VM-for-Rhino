@@ -91,5 +91,55 @@ var RV64EventRecorder = (function () {
         }, options);
     }
 
-    return { create: create, openFile: openFile };
+    function openChunkedGzip(pathPrefix, options) {
+        var BufferedWriter, OutputStreamWriter, FileOutputStream, GZIPOutputStream;
+        if (typeof Java !== "undefined" && Java.type) {
+            BufferedWriter = Java.type("java.io.BufferedWriter");
+            OutputStreamWriter = Java.type("java.io.OutputStreamWriter");
+            FileOutputStream = Java.type("java.io.FileOutputStream");
+            GZIPOutputStream = Java.type("java.util.zip.GZIPOutputStream");
+        } else if (typeof Packages !== "undefined") {
+            BufferedWriter = Packages.java.io.BufferedWriter;
+            OutputStreamWriter = Packages.java.io.OutputStreamWriter;
+            FileOutputStream = Packages.java.io.FileOutputStream;
+            GZIPOutputStream = Packages.java.util.zip.GZIPOutputStream;
+        } else {
+            throw new Error("Java gzip file I/O is unavailable; refusing an incomplete event journal");
+        }
+        options = options || {};
+        var maxEventsPerFile = options.maxEventsPerFile || 1000000;
+        var fileIndex = 0;
+        var eventsInFile = 0;
+        var writer = null;
+        var files = [];
+        function openNext() {
+            var suffix = ("000000" + (fileIndex + 1)).slice(-6);
+            var path = String(pathPrefix) + suffix + ".jsonl.gz";
+            writer = new BufferedWriter(new OutputStreamWriter(
+                new GZIPOutputStream(new FileOutputStream(path)), "UTF-8"), 1024 * 1024);
+            files.push(path);
+            fileIndex++;
+            eventsInFile = 0;
+        }
+        function closeCurrent() {
+            if (writer) {
+                writer.flush();
+                writer.close();
+                writer = null;
+            }
+        }
+        return create({
+            writeLine: function (line) {
+                if (!writer) openNext();
+                writer.write(String(line));
+                writer.newLine();
+                eventsInFile++;
+                if (eventsInFile >= maxEventsPerFile) closeCurrent();
+            },
+            flush: function () { if (writer) writer.flush(); },
+            close: closeCurrent
+        }, options);
+    }
+
+    return { create: create, openFile: openFile, openChunkedGzip: openChunkedGzip };
 }());
