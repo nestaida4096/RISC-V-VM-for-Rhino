@@ -30,5 +30,28 @@ for (i = 0; i < decoded.length; i++) {
 if (decoded[10].type !== "trap" || decoded[10].data.cause !== 9) {
     throw new Error("Final event mismatch");
 }
+var failedRecorder = new RV64TraceRecorder({
+    batchSize: 1,
+    sink: function () { throw new Error("synthetic sink failure"); }
+});
+var sinkFailureObserved = false;
+try {
+    failedRecorder.emit("must-not-disappear", {value: 1});
+} catch (sinkError) {
+    sinkFailureObserved = true;
+}
+var failedSummary = failedRecorder.summary();
+if (!sinkFailureObserved || !failedSummary.failed ||
+    failedSummary.emitted !== 1 || failedSummary.flushed !== 0) {
+    throw new Error("Sink failure was not reported: " + JSON.stringify(failedSummary));
+}
+var subsequentFailureObserved = false;
+try {
+    failedRecorder.emit("after-failure", {});
+} catch (subsequentError) {
+    subsequentFailureObserved = true;
+}
+if (!subsequentFailureObserved) throw new Error("Recorder accepted events after sink failure");
+
 print("PASS: RV64 append-only trace recorder");
 print("events=" + summary.emitted + " batches=" + batches.length);
