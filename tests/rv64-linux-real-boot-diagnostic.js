@@ -154,7 +154,6 @@ var rootPteEvents = [];
 var pcTransitionEvents = [];
 var watchedRootPteAddress = W.fromUnsigned32(0x81725010);
 var satpSnapshots = [];
-var kernelSetupTrace = [];
 function readRegister(index) {
     var value = vm.regs[index] || W.create(0, 0);
     return W.create(value.hi, value.lo);
@@ -294,7 +293,7 @@ vm._translateAddress = function (address, access) {
     var pc = this.pc;
     var isKernelSetupFetch = access === "fetch" && pc && pc.hi === 0 &&
         (pc.lo >>> 0) >= 0x80201030 && (pc.lo >>> 0) <= 0x80201070;
-    if (isKernelSetupFetch && kernelFetchEvents.length < 96) {
+    if (isKernelSetupFetch) {
         var kernelEvent = {
             pc: W.create(pc.hi, pc.lo),
             address: W.create(address.hi, address.lo),
@@ -617,50 +616,11 @@ var originalLoad64 = vm.load64;
  * SATP root observed in the current boot is 0x81725000; this window lets the
  * diagnostic distinguish an absent page-table write from a bad read path.
  */
-print("Kernel instructions near SATP switch:");
-for (var codeAddress = 0x80201030; codeAddress <= 0x80201060; codeAddress += 4) {
-    print("  PA=0x" + codeAddress.toString(16) +
-        " raw32=0x" + (vm.load32(W.fromUnsigned32(codeAddress)) >>> 0).toString(16));
-}
 print("OpenSBI entry=" + wordHex(boot.handoff.pc) +
     " Linux entry=" + wordHex(bootInfo.kernelEntry) +
     " DTB=" + wordHex(bootInfo.dtbAddress) +
     " initrd=" + wordHex(bootInfo.initrdStart) + ".." + wordHex(bootInfo.initrdEnd));
 
-function traceKernelSetup() {
-    var pc = vm.pc;
-    if (pc.hi !== 0 || (pc.lo >>> 0) < 0x80201030 ||
-        (pc.lo >>> 0) > 0x802010c0 || kernelSetupTrace.length >= 64) return;
-    var address = W.create(0, pc.lo);
-    kernelSetupTrace.push({
-        pc: W.create(pc.hi, pc.lo),
-        instruction: vm.load32(address) >>> 0,
-        privilege: vm.privilege,
-        satp: W.create((vm.csrs[0x180] || W.create(0, 0)).hi,
-            (vm.csrs[0x180] || W.create(0, 0)).lo),
-        a0: readRegister(10),
-        a1: readRegister(11),
-        a2: readRegister(12),
-        mstatus: W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
-            (vm.csrs[0x300] || W.create(0, 0)).lo),
-        mtvec: W.create((vm.csrs[0x305] || W.create(0, 0)).hi,
-            (vm.csrs[0x305] || W.create(0, 0)).lo),
-        mepc: W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
-            (vm.csrs[0x341] || W.create(0, 0)).lo),
-        mcause: W.create((vm.csrs[0x342] || W.create(0, 0)).hi,
-            (vm.csrs[0x342] || W.create(0, 0)).lo),
-        mtval: W.create((vm.csrs[0x343] || W.create(0, 0)).hi,
-            (vm.csrs[0x343] || W.create(0, 0)).lo),
-        mie: W.create((vm.csrs[0x304] || W.create(0, 0)).hi,
-            (vm.csrs[0x304] || W.create(0, 0)).lo),
-        mip: W.create((vm.csrs[0x344] || W.create(0, 0)).hi,
-            (vm.csrs[0x344] || W.create(0, 0)).lo),
-        mideleg: W.create((vm.csrs[0x303] || W.create(0, 0)).hi,
-            (vm.csrs[0x303] || W.create(0, 0)).lo),
-        root2: vm.load64(W.fromUnsigned32(0x81725010)),
-        root510: vm.load64(W.fromUnsigned32(0x81725ff0))
-    });
-}
 /* The diagnostic stops at the interactive initramfs prompt. Keep the
  * instruction budget bounded while minimizing host-side tracing overhead. */
 var maxSteps = 160000000;
@@ -693,15 +653,14 @@ var zeroFillLoop = {
     iterations: 0,
     first: null,
     last: null,
-    samples: []
 };
 /*
- * The latest bounded boot spends most sampled instructions in Linux
+ * The latest boot spends time in Linux
  * __memset. At the identified RV64 unrolled-loop branch, capture its
  * destination cursor and end pointer to distinguish slow progress from
  * a non-advancing loop. This is diagnostic-only and bounded.
  */
-var memsetLoopTrace = { hits: 0, first: null, last: null, samples: [] };
+var memsetLoopTrace = { hits: 0, first: null, last: null };
 var linuxInitReached = false;
 var inputWaitReached = false;
 var inputWaitPrompt = "RV64-INITRAMFS# ";
@@ -715,7 +674,6 @@ for (steps = 0; steps < maxSteps; steps++) {
     if (vm.privilege === 1 && W.equal(vm.pc, bootInfo.kernelEntry)) handedOff = true;
     beforeTrapCount = vm.trapCount || 0;
     var pcBeforeStep = W.create(vm.pc.hi, vm.pc.lo);
-    traceKernelSetup();
     var privilegeBeforeStep = vm.privilege;
     var instructionBeforeStep = 0;
     /*
@@ -754,8 +712,7 @@ for (steps = 0; steps < maxSteps; steps++) {
     }
     vm.step();
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
-        vm.lastTrap.interrupt && (vm.lastTrap.cause === 7 || vm.lastTrap.cause === 5) &&
-        true) {
+        vm.lastTrap.interrupt && (vm.lastTrap.cause === 7 || vm.lastTrap.cause === 5)) {
         timerInterruptEvents.push({
             step: steps,
             cause: vm.lastTrap.cause,
@@ -1013,133 +970,6 @@ for (var openTrapIndex = 0; openTrapIndex < openSbiTrapEvents.length; openTrapIn
         " mcause=" + wordHex(openTrap.mcause) +
         " mtval=" + wordHex(openTrap.mtval) +
         " mtvec=" + wordHex(openTrap.mtvec));
-}
-print("Kernel setup trace captured=" + kernelSetupTrace.length);
-for (var earlySetupIndex = 0; earlySetupIndex < kernelSetupTrace.length; earlySetupIndex++) {
-    var earlySetup = kernelSetupTrace[earlySetupIndex];
-    print("  PC=" + wordHex(earlySetup.pc) +
-        " insn=0x" + earlySetup.instruction.toString(16) +
-        " privilege=" + earlySetup.privilege +
-        " SATP=" + wordHex(earlySetup.satp) +
-        " a0=" + wordHex(earlySetup.a0) +
-        " a1=" + wordHex(earlySetup.a1) +
-        " a2=" + wordHex(earlySetup.a2) +
-        " mstatus=" + wordHex(earlySetup.mstatus) +
-        " mtvec=" + wordHex(earlySetup.mtvec) +
-        " mepc=" + wordHex(earlySetup.mepc) +
-        " mcause=" + wordHex(earlySetup.mcause) +
-        " mtval=" + wordHex(earlySetup.mtval) +
-        " mie=" + wordHex(earlySetup.mie) +
-        " mip=" + wordHex(earlySetup.mip) +
-        " mideleg=" + wordHex(earlySetup.mideleg) +
-        " root[2]=" + wordHex(earlySetup.root2) +
-        " root[510]=" + wordHex(earlySetup.root510));
-}
-print("SATP writes captured=" + satpEvents.length);
-for (var earlySatpIndex = 0; earlySatpIndex < satpEvents.length; earlySatpIndex++) {
-    var earlySatp = satpEvents[earlySatpIndex];
-    print("  SATP PC=" + wordHex(earlySatp.pc) +
-        " privilege=" + earlySatp.privilege +
-        " old=" + wordHex(earlySatp.oldValue) +
-        " new=" + wordHex(earlySatp.newValue) +
-        " a0=" + wordHex(earlySatp.a0) +
-        " a1=" + wordHex(earlySatp.a1) +
-        " a2=" + wordHex(earlySatp.a2) +
-        " rootPTE[2]=" + wordHex(earlySatp.rootPte2));
-}
-if (fault) {
-    print("FIRST S-MODE SYNCHRONOUS EXCEPTION: cause=" + fault.cause +
-        " interrupt=false delegated=" + fault.delegated +
-        " from=" + fault.from +
-        " to=" + fault.to +
-        " faultPC=" + wordHex(fault.pc) +
-        " trapVector=" + wordHex(fault.trapVector) +
-        " tval=" + wordHex(fault.value));
-    print("sepc=" + wordHex(vm.csrs[fault.delegated ? 0x141 : 0x341]) +
-        " stvec=" + wordHex(vm.csrs[0x105]) +
-        " satp=" + wordHex(vm.csrs[0x180]));
-    printWalk(fault.trace);
-
-print("Kernel switch fetch translations=" + kernelFetchEvents.length);
-for (var kernelFetchIndex = 0; kernelFetchIndex < kernelFetchEvents.length; kernelFetchIndex++) {
-    var kernelFetch = kernelFetchEvents[kernelFetchIndex];
-    print("  fetch PC=" + wordHex(kernelFetch.pc) +
-        " VA=" + wordHex(kernelFetch.address) +
-        " privilege=" + kernelFetch.privilege +
-        " SATP=" + wordHex(kernelFetch.satp) +
-        (kernelFetch.translated ? " PA=" + wordHex(kernelFetch.translated) : "") +
-        (kernelFetch.error ? " error=" + kernelFetch.error : ""));
-    printWalk(kernelFetch.walk);
-}
-print("Kernel switch pending-interrupt checks=" + kernelPendingInterruptEvents.length);
-for (var kernelPendingIndex = 0; kernelPendingIndex < kernelPendingInterruptEvents.length; kernelPendingIndex++) {
-    var kernelPending = kernelPendingInterruptEvents[kernelPendingIndex];
-    print("  PC=" + wordHex(kernelPending.pc) +
-        " privilege=" + kernelPending.privilege +
-        " mstatus=" + wordHex(kernelPending.mstatus) +
-        " mie=" + wordHex(kernelPending.mie) +
-        " mip=" + wordHex(kernelPending.mip) +
-        " mideleg=" + wordHex(kernelPending.mideleg) +
-        " selectedCause=" + kernelPending.selectedCause);
-}
-print("Kernel switch trap entries=" + kernelTrapEntryEvents.length);
-for (var kernelTrapIndex = 0; kernelTrapIndex < kernelTrapEntryEvents.length; kernelTrapIndex++) {
-    var kernelTrapEvent = kernelTrapEntryEvents[kernelTrapIndex];
-    print("  cause=" + kernelTrapEvent.cause +
-        " interruptArgument=" + kernelTrapEvent.interruptArgument +
-        " value=" + wordHex(kernelTrapEvent.value) +
-        " faultPC=" + wordHex(kernelTrapEvent.faultPC) +
-        " privilege=" + kernelTrapEvent.privilegeBefore + "->" + kernelTrapEvent.privilegeAfter +
-        " trapPC=" + wordHex(kernelTrapEvent.trapPC) +
-        " SATP=" + wordHex(kernelTrapEvent.satpBefore) +
-        " mepc=" + wordHex(kernelTrapEvent.mepc) +
-        " mcause=" + wordHex(kernelTrapEvent.mcause) +
-        " mtval=" + wordHex(kernelTrapEvent.mtval) +
-        " lastTrap=" + JSON.stringify(kernelTrapEvent.lastTrap));
-}
-print("High virtual fetches=" + virtualFetchEvents.length);
-for (var fetchIndex = 0; fetchIndex < virtualFetchEvents.length; fetchIndex++) {
-    var fetchEvent = virtualFetchEvents[fetchIndex];
-    print("  fetch pc=" + wordHex(fetchEvent.pc) +
-        " address=" + wordHex(fetchEvent.address) +
-        " access=" + fetchEvent.access +
-        (fetchEvent.translated ? " PA=" + wordHex(fetchEvent.translated) : "") +
-        (fetchEvent.error ? " error=" + fetchEvent.error : ""));
-    if (fetchEvent.walk) {
-        print("    walkVA=" + wordHex(fetchEvent.walk.virtualAddress) +
-            " outcome=" + fetchEvent.walk.outcome +
-            " failedLevel=" + fetchEvent.walk.failedLevel);
-    }
-}
-print("High-PC trap entries=" + trapEntryEvents.length);
-for (var trapEntryIndex = 0; trapEntryIndex < trapEntryEvents.length; trapEntryIndex++) {
-    var trapEntry = trapEntryEvents[trapEntryIndex];
-    print("  trap cause=" + trapEntry.cause +
-        " value=" + wordHex(trapEntry.value) +
-        " faultPC=" + wordHex(trapEntry.faultPC) +
-        " currentPC=" + wordHex(trapEntry.currentPC) +
-        " satp=" + wordHex(trapEntry.satp));
-}
-print("Kernel page-table setup trace=" + kernelSetupTrace.length);
-for (var setupIndex = 0; setupIndex < kernelSetupTrace.length; setupIndex++) {
-    var setupEvent = kernelSetupTrace[setupIndex];
-    print("  PC=" + wordHex(setupEvent.pc) +
-        " insn=0x" + setupEvent.instruction.toString(16) +
-        " privilege=" + setupEvent.privilege +
-        " SATP=" + wordHex(setupEvent.satp) +
-        " a0=" + wordHex(setupEvent.a0) +
-        " a1=" + wordHex(setupEvent.a1) +
-        " a2=" + wordHex(setupEvent.a2) +
-        " mstatus=" + wordHex(setupEvent.mstatus) +
-        " mtvec=" + wordHex(setupEvent.mtvec) +
-        " mepc=" + wordHex(setupEvent.mepc) +
-        " mcause=" + wordHex(setupEvent.mcause) +
-        " mtval=" + wordHex(setupEvent.mtval) +
-        " mie=" + wordHex(setupEvent.mie) +
-        " mip=" + wordHex(setupEvent.mip) +
-        " mideleg=" + wordHex(setupEvent.mideleg) +
-        " root[2]=" + wordHex(setupEvent.root2) +
-        " root[510]=" + wordHex(setupEvent.root510));
 }
 print("SATP snapshots=" + satpSnapshots.length);
 print("SATP writes=" + satpEvents.length);
