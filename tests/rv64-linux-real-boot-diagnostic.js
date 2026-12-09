@@ -146,8 +146,7 @@ for (var zeroScanOffset = 0; zeroScanOffset < 0x20000; zeroScanOffset += 2) {
 print("Zero-fill loop candidate=" + wordHex(zeroFillLoopAddress));
 /*
  * Capture the architectural transition into Sv39 and the exact root PTE
- * involved in the first Linux fetch fault. Keep these events independently
- * of the bounded general memory-write log below.
+ * involved in the first Linux fetch fault. The general trace is append-only.
  */
 var satpEvents = [];
 var sfenceEvents = [];
@@ -689,8 +688,7 @@ function snapshotSbiRegisters() {
     };
 }
 var uartLengthAtLastCheck = vm.output.length;
-/* Decode only sampled PCs. Wrapping every guest instruction fetch adds a
- * host call to every halfword fetch and materially slows this long boot. */
+/* The append-only trace below records every instruction and memory event. */
 var zeroFillLoop = {
     iterations: 0,
     first: null,
@@ -720,7 +718,6 @@ for (steps = 0; steps < maxSteps; steps++) {
     traceKernelSetup();
     var privilegeBeforeStep = vm.privilege;
     var instructionBeforeStep = 0;
-    var sampledPcKey = null;
     /*
      * The current Linux trace shows a possible early BSS/memory-clear loop.
      * Capture its loop bound registers without retaining an unbounded trace.
@@ -987,7 +984,6 @@ if (zeroFillLoop.first) {
     print("  last: step=" + zeroFillLoop.last.step +
         " x13=" + wordHex(zeroFillLoop.last.x13) +
         " x14=" + wordHex(zeroFillLoop.last.x14));
-    }
 }
 print("Linux __memset loop branch hits=" + memsetLoopTrace.hits);
 if (memsetLoopTrace.first) {
@@ -1001,7 +997,6 @@ if (memsetLoopTrace.first) {
         " t0=" + wordHex(memsetLast.destinationCursor) +
         " end=" + wordHex(memsetLast.endAddress) +
         " length=" + wordHex(memsetLast.requestedLength));
-    }
 } else {
     print("  branch PC/instruction signature not observed");
 }
