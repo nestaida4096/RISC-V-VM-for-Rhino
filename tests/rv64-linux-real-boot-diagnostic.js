@@ -937,7 +937,14 @@ for (steps = 0; steps < maxSteps; steps++) {
      * The prompt is configured by build-rv64-linux.sh to avoid ambiguity.
      */
     if (vm.output.length !== uartLengthAtLastCheck) {
+        var uartOutputOffset = uartLengthAtLastCheck;
+        var uartOutputDelta = vm.output.substring(uartOutputOffset);
         uartLengthAtLastCheck = vm.output.length;
+        traceRecorder.emit("uart-output", {
+            step: steps,
+            offset: uartOutputOffset,
+            data: uartOutputDelta
+        });
         if (vm.output.indexOf("Run /init as init process") >= 0) {
             linuxInitReached = true;
         }
