@@ -424,6 +424,73 @@ vm.step = function () {
     }
     return result;
 };
+/*
+ * Record every guest virtual data access. Instruction fetches are represented
+ * by the instruction event above and are not duplicated here.
+ */
+function traceMemoryValue(value) {
+    if (value && typeof value.hi === "number" && typeof value.lo === "number") {
+        return wordHex(value);
+    }
+    if (typeof value === "number") return "0x" + (value >>> 0).toString(16);
+    return String(value);
+}
+function traceMemoryEvent(kind, width, address, value, access) {
+    if (access === "fetch") return;
+    traceRecorder.emit(kind, {
+        step: vm.steps || 0,
+        pc: wordHex(vm.pc),
+        privilege: vm.privilege,
+        virtualAddress: wordHex(address),
+        width: width,
+        value: traceMemoryValue(value),
+        access: access || (kind === "memory-read" ? "load" : "store")
+    });
+}
+var originalVirtualLoad8 = vm._loadVirtual8;
+vm._loadVirtual8 = function (address) {
+    var value = originalVirtualLoad8.call(vm, address);
+    traceMemoryEvent("memory-read", 1, address, value, "load");
+    return value;
+};
+var originalVirtualLoad16 = vm._loadVirtual16;
+vm._loadVirtual16 = function (address, access) {
+    var value = originalVirtualLoad16.call(vm, address, access);
+    traceMemoryEvent("memory-read", 2, address, value, access);
+    return value;
+};
+var originalVirtualLoad32 = vm._loadVirtual32;
+vm._loadVirtual32 = function (address, access) {
+    var value = originalVirtualLoad32.call(vm, address, access);
+    traceMemoryEvent("memory-read", 4, address, value, access);
+    return value;
+};
+var originalVirtualLoad64 = vm._loadVirtual64;
+vm._loadVirtual64 = function (address) {
+    var value = originalVirtualLoad64.call(vm, address);
+    traceMemoryEvent("memory-read", 8, address, value, "load");
+    return value;
+};
+var originalVirtualStore8 = vm._storeVirtual8;
+vm._storeVirtual8 = function (address, value) {
+    traceMemoryEvent("memory-write", 1, address, value, "store");
+    return originalVirtualStore8.call(vm, address, value);
+};
+var originalVirtualStore16 = vm._storeVirtual16;
+vm._storeVirtual16 = function (address, value) {
+    traceMemoryEvent("memory-write", 2, address, value, "store");
+    return originalVirtualStore16.call(vm, address, value);
+};
+var originalVirtualStore32 = vm._storeVirtual32;
+vm._storeVirtual32 = function (address, value) {
+    traceMemoryEvent("memory-write", 4, address, value, "store");
+    return originalVirtualStore32.call(vm, address, value);
+};
+var originalVirtualStore64 = vm._storeVirtual64;
+vm._storeVirtual64 = function (address, value) {
+    traceMemoryEvent("memory-write", 8, address, value, "store");
+    return originalVirtualStore64.call(vm, address, value);
+};
 var originalLoad64 = vm.load64;
 ["store8", "store16", "store32", "store64"].forEach(function (name) {
     var original = vm[name];
