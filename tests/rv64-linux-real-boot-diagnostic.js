@@ -432,6 +432,7 @@ vm.step = function () {
         traceRecorder.emit("host-error", {
             step: traceStep, pc: wordHex(tracePC), message: stepError
         });
+        traceRecorder.flush();
         throw stepException;
     }
     return result;
