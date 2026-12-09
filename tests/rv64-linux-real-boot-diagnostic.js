@@ -9,6 +9,7 @@
  * This is a diagnostic runner, not a pass/fail Linux boot test.
  */
 load("src/rv64-word.js");
+load("src/rv64-trace.js");
 load("src/rv64.js");
 load("src/sv39.js");
 load("src/rv64-fdt.js");
@@ -24,6 +25,15 @@ load("dist/opensbi/fw_jump-base64.js");
 load("dist/rv64-linux/images-base64.js");
 
 var W = RV64Word;
+/* Stream every executed instruction and architectural trap as append-only JSONL. */
+var traceRecorder = new RV64TraceRecorder({
+    batchSize: 128,
+    sink: function (lines) {
+        for (var traceLineIndex = 0; traceLineIndex < lines.length; traceLineIndex++) {
+            print("RV64TRACE " + lines[traceLineIndex]);
+        }
+    }
+});
 function decodeBase64(input) {
     var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     var output = [], i, a, b, c, d, n;
@@ -333,6 +343,73 @@ vm._enterTrap = function (cause, value, faultPC, isInterrupt) {
         });
     }
     return originalEnterTrap.call(vm, cause, value, faultPC, isInterrupt);
+};
+/*
+ * Capture the instruction bytes through the VM's existing virtual-fetch path.
+ * The wrapper does not perform an additional guest memory read and therefore
+ * does not perturb Sv39 translation or fault behavior.
+ */
+var traceFetchActive = false;
+var traceFetchHalves = [];
+var originalLoadVirtual16 = vm._loadVirtual16;
+vm._loadVirtual16 = function (address, access) {
+    var value = originalLoadVirtual16.call(vm, address, access);
+    if (traceFetchActive && access === "fetch") traceFetchHalves.push(value & 0xffff);
+    return value;
+};
+var originalVmStep = vm.step;
+vm.step = function () {
+    var tracePC = W.create(vm.pc.hi, vm.pc.lo);
+    var tracePrivilege = vm.privilege;
+    var traceTrapCount = vm.trapCount || 0;
+    var traceStep = vm.steps || 0;
+    traceFetchHalves = [];
+    traceFetchActive = true;
+    var result, stepError = null;
+    try {
+        result = originalVmStep.call(vm);
+    } catch (error) {
+        stepError = String(error && error.message || error);
+    }
+    traceFetchActive = false;
+    var raw = traceFetchHalves.length ?
+        (traceFetchHalves[0] & 0xffff) : null;
+    var length = 0;
+    if (raw !== null) {
+        length = (raw & 3) === 3 ? 4 : 2;
+        if (length === 4 && traceFetchHalves.length > 1) {
+            raw = (raw | (traceFetchHalves[1] << 16)) >>> 0;
+        }
+    }
+    var instructionRecord = {
+        step: traceStep,
+        pc: wordHex(tracePC),
+        instruction: raw === null ? null : "0x" + (raw >>> 0).toString(16),
+        instructionLength: length,
+        fetchHalfwords: traceFetchHalves.slice(0),
+        privilegeBefore: tracePrivilege,
+        privilegeAfter: vm.privilege,
+        pcAfter: wordHex(vm.pc),
+        trapCountBefore: traceTrapCount,
+        trapCountAfter: vm.trapCount || 0,
+        trap: (vm.trapCount || 0) > traceTrapCount && vm.lastTrap ? {
+            cause: vm.lastTrap.cause,
+            interrupt: !!vm.lastTrap.interrupt,
+            delegated: !!vm.lastTrap.delegated,
+            from: vm.lastTrap.from,
+            to: vm.lastTrap.to,
+            value: wordHex(vm.lastTrap.value)
+        } : null,
+        error: stepError
+    };
+    traceRecorder.emit("instruction", instructionRecord);
+    if (stepError !== null) {
+        traceRecorder.emit("host-error", {
+            step: traceStep, pc: wordHex(tracePC), message: stepError
+        });
+        throw new Error(stepError);
+    }
+    return result;
 };
 var originalLoad64 = vm.load64;
 ["store8", "store16", "store32", "store64"].forEach(function (name) {
@@ -717,6 +794,9 @@ for (steps = 0; steps < maxSteps; steps++) {
         }
     }
 }
+traceRecorder.flush();
+var traceSummary = traceRecorder.summary();
+print("RV64TRACE SUMMARY " + JSON.stringify(traceSummary));
 print("linuxInitReached=" + linuxInitReached +
     " inputWaitReached=" + inputWaitReached +
     " stopReason=" + (inputWaitReached ? "input-wait" :
