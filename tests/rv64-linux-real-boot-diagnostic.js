@@ -723,6 +723,42 @@ var memsetLoopTrace = { hits: 0, first: null, last: null };
 var linuxInitReached = false;
 var inputWaitReached = false;
 var inputWaitPrompt = "RV64-INITRAMFS# ";
+function snapshotArchitecturalState() {
+    var registers = [], csrs = {}, registerIndex, csrNames, csrIndex, csrNumber;
+    for (registerIndex = 0; registerIndex < 32; registerIndex++) {
+        registers.push(wordHex(readRegister(registerIndex)));
+    }
+    csrNames = Object.keys(vm.csrs).sort(function (a, b) {
+        return Number(a) - Number(b);
+    });
+    for (csrIndex = 0; csrIndex < csrNames.length; csrIndex++) {
+        csrNumber = csrNames[csrIndex];
+        csrs["0x" + Number(csrNumber).toString(16)] = wordHex(vm.csrs[csrNumber]);
+    }
+    return {
+        pc: wordHex(vm.pc),
+        privilege: vm.privilege,
+        registers: registers,
+        csrs: csrs,
+        trapCount: vm.trapCount || 0,
+        steps: vm.steps || 0,
+        clint: {
+            mtime: wordHex(machine.platform.clint.getTime()),
+            mtimecmp: wordHex(machine.platform.clint.getCompare())
+        },
+        uartOutputLength: vm.output.length
+    };
+}
+traceRecorder.emit("boot-state", {
+    firmwareEntry: wordHex(boot.handoff.pc),
+    kernelEntry: wordHex(bootInfo.kernelEntry),
+    dtbAddress: wordHex(bootInfo.dtbAddress),
+    initrdStart: wordHex(bootInfo.initrdStart),
+    initrdEnd: wordHex(bootInfo.initrdEnd),
+    ramBase: "0x80000000",
+    ramSize: 128 * 1024 * 1024,
+    state: snapshotArchitecturalState()
+});
 for (steps = 0; steps < maxSteps; steps++) {
     /*
      * Keep running after the first S-mode fault. Linux may use the faulting
@@ -912,6 +948,13 @@ for (steps = 0; steps < maxSteps; steps++) {
         }
     }
 }
+traceRecorder.emit("final-state", {
+    stopReason: inputWaitReached ? "input-wait" :
+        (steps >= maxSteps ? "instruction-limit" : "unknown"),
+    linuxInitReached: linuxInitReached,
+    inputWaitReached: inputWaitReached,
+    state: snapshotArchitecturalState()
+});
 traceRecorder.flush();
 var traceSummary = traceRecorder.summary();
 print("RV64TRACE SUMMARY " + JSON.stringify(traceSummary));
