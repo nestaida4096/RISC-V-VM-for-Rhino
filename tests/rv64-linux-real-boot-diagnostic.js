@@ -491,6 +491,24 @@ vm._storeVirtual64 = function (address, value) {
     traceMemoryEvent("memory-write", 8, address, value, "store");
     return originalVirtualStore64.call(vm, address, value);
 };
+var originalRegisterWrite = vm._write;
+vm._write = function (index, value) {
+    var before = index === 0 ? W.create(0, 0) : readRegister(index);
+    var result = originalRegisterWrite.call(vm, index, value);
+    var after = index === 0 ? W.create(0, 0) : readRegister(index);
+    if (index !== 0) {
+        traceRecorder.emit("register-write", {
+            step: vm.steps || 0,
+            pc: wordHex(vm.pc),
+            privilege: vm.privilege,
+            register: "x" + index,
+            before: wordHex(before),
+            requested: wordHex(value),
+            after: wordHex(after)
+        });
+    }
+    return result;
+};
 var originalLoad64 = vm.load64;
 ["store8", "store16", "store32", "store64"].forEach(function (name) {
     var original = vm[name];
