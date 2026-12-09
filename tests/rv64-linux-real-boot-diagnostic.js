@@ -436,9 +436,8 @@ function traceKernelSetup() {
         root510: vm.load64(W.fromUnsigned32(0x81725ff0))
     });
 }
-/* The post-STIP-fix run reached kernfs initialization at 30M steps.
- * Allow Linux to continue through device discovery and initramfs handoff;
- * the diagnostic still exits early as soon as the initramfs shell is ready. */
+/* The diagnostic stops at the interactive initramfs prompt. Keep the
+ * instruction budget bounded while minimizing host-side tracing overhead. */
 var maxSteps = 160000000;
 var steps = 0;
 var postFaultSteps = 0;
@@ -468,15 +467,8 @@ function snapshotSbiRegisters() {
     };
 }
 var uartLengthAtLastCheck = vm.output.length;
-var traceFetchHalves = [];
-var originalLoadVirtual16 = vm._loadVirtual16;
-vm._loadVirtual16 = function (address, access) {
-    var result = originalLoadVirtual16.call(vm, address, access);
-    if (access === "fetch" && traceFetchHalves.length < 2) {
-        traceFetchHalves.push(result & 0xffff);
-    }
-    return result;
-};
+/* Decode only sampled PCs. Wrapping every guest instruction fetch adds a
+ * host call to every halfword fetch and materially slows this long boot. */
 var pcSampleCounts = {};
 var pcSampleInstructions = {};
 var recentExecution = new Array(96);
@@ -512,14 +504,15 @@ for (steps = 0; steps < maxSteps; steps++) {
     var privilegeBeforeStep = vm.privilege;
     var instructionBeforeStep = 0;
     var sampledPcKey = null;
-    var mepcBeforeStep = W.create((vm.csrs[0x341] || W.create(0, 0)).hi,
-        (vm.csrs[0x341] || W.create(0, 0)).lo);
-    var mstatusBeforeStep = W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
-        (vm.csrs[0x300] || W.create(0, 0)).lo);
-    traceFetchHalves.length = 0;
     if ((steps & 255) === 0) {
         sampledPcKey = wordHex(pcBeforeStep);
         pcSampleCounts[sampledPcKey] = (pcSampleCounts[sampledPcKey] || 0) + 1;
+        try {
+            var sampledPhysicalAddress = originalTranslateAddress.call(vm,
+                pcBeforeStep, "fetch");
+            instructionBeforeStep = vm.load32(sampledPhysicalAddress) >>> 0;
+        } catch (ignoredSampleFetch) {}
+        pcSampleInstructions[sampledPcKey] = instructionBeforeStep;
     }
     /*
      * The current Linux trace shows a possible early BSS/memory-clear loop.
@@ -565,32 +558,11 @@ for (steps = 0; steps < maxSteps; steps++) {
         }
     }
     vm.step();
-    if (traceFetchHalves.length > 0) {
-        instructionBeforeStep = traceFetchHalves[0] & 0xffff;
-        if ((instructionBeforeStep & 3) === 3 && traceFetchHalves.length > 1) {
-            instructionBeforeStep = (instructionBeforeStep |
-                (traceFetchHalves[1] << 16)) >>> 0;
-        }
-    }
-    if (sampledPcKey !== null) pcSampleInstructions[sampledPcKey] = instructionBeforeStep;
     recentExecution[recentExecutionNext] = {
         pc: pcBeforeStep, instruction: instructionBeforeStep, privilege: privilegeBeforeStep
     };
     recentExecutionNext = (recentExecutionNext + 1) % 96;
     if (recentExecutionCount < 96) recentExecutionCount++;
-    var sbiCallBefore = privilegeBeforeStep === 1 &&
-        instructionBeforeStep === 0x00000073 ? {
-            pc: pcBeforeStep,
-            step: steps,
-            privilege: privilegeBeforeStep,
-            registers: snapshotSbiRegisters()
-        } : null;
-    var mretBefore = privilegeBeforeStep === 3 &&
-        instructionBeforeStep === 0x30200073 ? {
-            pc: pcBeforeStep,
-            mepc: mepcBeforeStep,
-            mstatus: mstatusBeforeStep
-        } : null;
     if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
         vm.lastTrap.interrupt && (vm.lastTrap.cause === 7 || vm.lastTrap.cause === 5) &&
         timerInterruptEvents.length < 128) {
@@ -624,39 +596,19 @@ for (steps = 0; steps < maxSteps; steps++) {
         });
         nextTimerSampleStep += 1000000;
     }
-    if (sbiCallBefore && (vm.trapCount || 0) > beforeTrapCount && vm.lastTrap) {
-        sbiCallBefore.trap = {
-            cause: vm.lastTrap.cause,
-            interrupt: !!vm.lastTrap.interrupt,
-            from: vm.lastTrap.from,
-            to: vm.lastTrap.to,
-            delegated: !!vm.lastTrap.delegated,
-            trapPC: W.create(vm.pc.hi, vm.pc.lo),
-            mcause: W.create((vm.csrs[0x342] || W.create(0, 0)).hi,
-                (vm.csrs[0x342] || W.create(0, 0)).lo),
-            mtval: W.create((vm.csrs[0x343] || W.create(0, 0)).hi,
-                (vm.csrs[0x343] || W.create(0, 0)).lo)
-        };
-        sbiCallEvents.push(sbiCallBefore);
-        activeSbiCall = sbiCallBefore;
-    }
-    if (mretBefore) {
-        var returnedPrivilege = vm.privilege;
-        var returnEvent = {
-            pc: mretBefore.pc,
-            mepc: mretBefore.mepc,
-            mstatusBefore: mretBefore.mstatus,
-            privilegeAfter: returnedPrivilege,
-            pcAfter: W.create(vm.pc.hi, vm.pc.lo),
-            registersAfter: snapshotSbiRegisters(),
-            mstatusAfter: W.create((vm.csrs[0x300] || W.create(0, 0)).hi,
-                (vm.csrs[0x300] || W.create(0, 0)).lo)
-        };
-        sbiReturnEvents.push(returnEvent);
-        if (activeSbiCall && returnedPrivilege === 1) {
-            activeSbiCall.returned = returnEvent;
-            activeSbiCall = null;
-        }
+    if ((vm.trapCount || 0) > beforeTrapCount && vm.lastTrap &&
+        !vm.lastTrap.interrupt && vm.lastTrap.cause === 9 &&
+        privilegeBeforeStep === 1) {
+        sbiCallEvents.push({
+            pc: pcBeforeStep,
+            step: steps,
+            privilege: privilegeBeforeStep,
+            registers: snapshotSbiRegisters(),
+            trap: {cause: 9, delegated: !!vm.lastTrap.delegated,
+                from: vm.lastTrap.from, to: vm.lastTrap.to,
+                trapPC: W.create(vm.pc.hi, vm.pc.lo)},
+            returned: true
+        });
     }
     if (pcTransitionEvents.length < 64 &&
         ((pcBeforeStep.hi >>> 16) !== (vm.pc.hi >>> 16) ||
@@ -704,7 +656,8 @@ for (steps = 0; steps < maxSteps; steps++) {
         if (openSbiTrapEvents.length < 64) {
             /* Reuse the instruction decoded through the guest translation path above.
              * vm.load32(virtualPC) would incorrectly treat a high-half VA as a PA. */
-            var instructionAtTrap = instructionBeforeStep >>> 0;
+            var instructionAtTrap = trap.cause === 9 ? 0x00000073 :
+                (instructionBeforeStep >>> 0);
             openSbiTrapEvents.push({
                 cause: trap.cause,
                 interrupt: !!trap.interrupt,
