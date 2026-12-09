@@ -164,6 +164,26 @@ function readRootEntry(rootPpn, index) {
     var rootAddress = W.shiftLeft(rootPpn, 12);
     return vm.load64(W.add(rootAddress, W.fromUnsigned32(index * 8)));
 }
+var originalSetCSR = vm._setCSR;
+vm._setCSR = function (number, value) {
+    var before = vm.csrs[number] || W.create(0, 0);
+    var result = originalSetCSR.call(vm, number, value);
+    var after = vm.csrs[number] || W.create(0, 0);
+    /* mcycle/minstret advance mechanically on every step and are represented
+     * by the instruction sequence number; avoid duplicating those counters. */
+    if (number !== 0xb00 && number !== 0xb02) {
+        traceRecorder.emit("csr-state-change", {
+            step: vm.steps || 0,
+            pc: wordHex(vm.pc),
+            privilege: vm.privilege,
+            csr: "0x" + number.toString(16),
+            before: wordHex(before),
+            requested: wordHex(value),
+            after: wordHex(after)
+        });
+    }
+    return result;
+};
 var originalReadCSR = vm.readCSR;
 vm.readCSR = function (number) {
     var value = originalReadCSR.call(vm, number);
