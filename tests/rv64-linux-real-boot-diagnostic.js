@@ -199,7 +199,19 @@ vm.writeCSR = function (number, value) {
         });
         satpSnapshots.push(satpEvents[satpEvents.length - 1]);
     }
-    return originalWriteCSR.call(vm, number, value);
+    var csrBefore = vm.csrs[number] || W.create(0, 0);
+    var csrResult = originalWriteCSR.call(vm, number, value);
+    var csrAfter = vm.csrs[number] || W.create(0, 0);
+    traceRecorder.emit("csr-write", {
+        step: vm.steps || 0,
+        pc: wordHex(vm.pc),
+        privilege: vm.privilege,
+        csr: "0x" + number.toString(16),
+        before: wordHex(csrBefore),
+        requested: wordHex(value),
+        after: wordHex(csrAfter)
+    });
+    return csrResult;
 };
 if (typeof vm.sfenceVMA === "function") {
     var originalSfenceVMA = vm.sfenceVMA;
@@ -365,10 +377,11 @@ vm.step = function () {
     var traceStep = vm.steps || 0;
     traceFetchHalves = [];
     traceFetchActive = true;
-    var result, stepError = null;
+    var result, stepError = null, stepException = null;
     try {
         result = originalVmStep.call(vm);
     } catch (error) {
+        stepException = error;
         stepError = String(error && error.message || error);
     }
     traceFetchActive = false;
@@ -407,7 +420,7 @@ vm.step = function () {
         traceRecorder.emit("host-error", {
             step: traceStep, pc: wordHex(tracePC), message: stepError
         });
-        throw new Error(stepError);
+        throw stepException;
     }
     return result;
 };
